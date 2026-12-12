@@ -133,54 +133,90 @@ def render_hero(summary: dict, out_png: Path, out_svg: Path) -> None:
 
 
 def render_social_preview(summary: dict, out_png: Path) -> None:
-    """1280x640 GitHub social preview: large title + simple overall 4-lens CI strip readable at 300px wide."""
+    """1280x640 GitHub social preview: shows a concrete causal concept swap readable at 300px wide."""
+    from matplotlib.patches import FancyBboxPatch
+
     plt.rcParams.update({"font.family": "sans-serif", "font.sans-serif": ["DejaVu Sans", "Liberation Sans", "Arial"]})
-    overall = summary["overall"]
 
     fig = plt.figure(figsize=(12.8, 6.4), dpi=100)
     fig.patch.set_facecolor("#FFFFFF")
+    ax = fig.add_axes([0.0, 0.0, 1.0, 1.0])
+    ax.set_xlim(0, 1280)
+    ax.set_ylim(0, 640)
+    ax.axis("off")
 
-    # Top title + single short subtitle (with >= 40px margins on all sides)
-    fig.text(0.06, 0.84, "Causal Concept Swap Eval", fontsize=34, fontweight="bold", color="#0F172A", ha="left", va="top")
-    fig.text(
-        0.06, 0.72,
-        "Swap a concept unverbalised in the prompt. Does the answer change?",
-        fontsize=17, color="#475569", ha="left", va="top",
+    # Header (generous >= 64 px margins)
+    ax.text(64, 578, "Causal Concept Swap Eval", fontsize=38, fontweight="bold", color="#0F172A", va="top", ha="left")
+    ax.text(
+        64, 510,
+        "Swap a concept unverbalised in the prompt. Does the decision flip?",
+        fontsize=19, color="#475569", va="top", ha="left",
     )
 
-    ax = fig.add_axes([0.08, 0.16, 0.84, 0.46])
-    ax.set_facecolor("#F8FAFC")
-    for x in (0, 10, 20, 30):
-        ax.axvline(x, color="#E2E8F0" if x > 0 else "#94A3B8", lw=1.4 if x > 0 else 1.8, ls="-" if x > 0 else "--", zorder=1)
+    # Left card: Unedited prompt -> baseline answer
+    left_box = FancyBboxPatch(
+        (64, 152), 392, 290, boxstyle="round,pad=0,rounding_size=18",
+        facecolor="#F8FAFC", edgecolor="#CBD5E1", linewidth=2.2,
+    )
+    ax.add_patch(left_box)
+    ax.text(92, 412, "UNEDITED MODEL", fontsize=14, fontweight="bold", color="#64748B", va="top")
+    ax.text(
+        92, 370,
+        "\"A master known for\nbitter payback finds a\ncracked chisel...\"",
+        fontsize=18, color="#1E293B", va="top", linespacing=1.38,
+    )
+    ax.text(92, 212, "Answer:", fontsize=15.5, color="#64748B", va="center")
+    pill_l = FancyBboxPatch(
+        (194, 184), 120, 56, boxstyle="round,pad=0,rounding_size=12",
+        facecolor="#E2E8F0", edgecolor="none",
+    )
+    ax.add_patch(pill_l)
+    ax.text(254, 212, "fine", fontsize=25, fontweight="bold", color="#0F172A", va="center", ha="center")
 
-    ys = [3.0, 2.0, 1.0, 0.0]
-    labels_short = {
-        "jpp": "J++ (prior)",
-        "resid_pooled": "Residual R-lens",
-        "jlens": "J-lens (prior)",
-        "wide_pooled": "Pre-proj. R-lens",
-    }
-    for y, (key, _lbl, color, tcolor, marker, _ms, _lw, *_rest) in zip(ys, SERIES):
-        m, lo, hi = overall[key]["pass_ci"]
-        ax.plot([100 * lo, 100 * hi], [y, y], color=color, lw=5.0, solid_capstyle="round", zorder=3)
-        ax.plot(100 * m, y, marker=marker, ms=13, color=color, mec="white", mew=1.5, zorder=4)
-        ax.text(
-            100 * hi + 1.0, y, f"{labels_short[key]}   {100 * m:.1f}%",
-            color=tcolor, fontsize=15.5, fontweight="bold" if key in ("jpp", "wide_pooled") else "normal",
-            va="center", ha="left", zorder=5,
-        )
+    # Center card: Internal concept swap (no prompt change)
+    mid_box = FancyBboxPatch(
+        (500, 174), 280, 246, boxstyle="round,pad=0,rounding_size=18",
+        facecolor="#EFF6FF", edgecolor="#0072B2", linewidth=2.6,
+    )
+    ax.add_patch(mid_box)
+    ax.text(640, 392, "INTERNAL SWAP", fontsize=14, fontweight="bold", color="#005A8D", va="top", ha="center")
+    ax.text(640, 338, "vengeance", fontsize=24, fontweight="bold", color="#B84D00", va="center", ha="center")
+    ax.text(640, 292, "↓", fontsize=28, fontweight="bold", color="#0072B2", va="center", ha="center")
+    ax.text(640, 244, "forgiving", fontsize=24, fontweight="bold", color="#0072B2", va="center", ha="center")
+    ax.text(640, 198, "(prompt unchanged)", fontsize=14, color="#475569", style="italic", va="center", ha="center")
 
-    ax.set_xlim(-1.0, 37.0)
-    ax.set_ylim(-0.65, 3.65)
-    ax.set_yticks([])
-    ax.set_xticks([0, 10, 20, 30])
-    ax.set_xticklabels(["0%", "10%", "20%", "30%"], fontsize=14, color="#334155")
-    ax.set_xlabel("Overall causal swap pass rate (%) on 109 frozen pairs (8 categories)", fontsize=14, color="#1E293B", labelpad=8)
-    for sp in ("top", "right", "left"):
-        ax.spines[sp].set_visible(False)
-    ax.spines["bottom"].set_color("#CBD5E1")
-    ax.spines["bottom"].set_linewidth(1.2)
+    # Connecting arrows
+    ax.annotate("", xy=(496, 297), xytext=(460, 297), arrowprops=dict(arrowstyle="-|>,head_length=0.7,head_width=0.45", lw=3.2, color="#64748B"))
+    ax.annotate("", xy=(820, 297), xytext=(784, 297), arrowprops=dict(arrowstyle="-|>,head_length=0.7,head_width=0.45", lw=3.4, color="#0072B2"))
 
+    # Right card: Swapped decision
+    right_box = FancyBboxPatch(
+        (824, 152), 392, 290, boxstyle="round,pad=0,rounding_size=18",
+        facecolor="#F0FDF4", edgecolor="#16A34A", linewidth=2.4,
+    )
+    ax.add_patch(right_box)
+    ax.text(852, 412, "AFTER CONCEPT SWAP", fontsize=14, fontweight="bold", color="#15803D", va="top")
+    ax.text(
+        852, 370,
+        "Reasoning flips from\npunishment to mercy,\nchecked vs 3 controls",
+        fontsize=18, color="#1E293B", va="top", linespacing=1.38,
+    )
+    ax.text(852, 212, "Answer:", fontsize=15.5, color="#475569", va="center")
+    pill_r = FancyBboxPatch(
+        (954, 184), 174, 56, boxstyle="round,pad=0,rounding_size=12",
+        facecolor="#16A34A", edgecolor="none",
+    )
+    ax.add_patch(pill_r)
+    ax.text(1041, 212, "excuse", fontsize=25, fontweight="bold", color="#FFFFFF", va="center", ha="center")
+
+    # Bottom strip: benchmark scope (8 categories, 109 frozen pairs; comfortably inside 64px margins)
+    ax.text(
+        640, 82,
+        "109 frozen pairs · 8 categories:  Morality · Preferences · Goals · Concepts · Code · Bash · Grid world · Chess",
+        fontsize=12.6, fontweight="bold", color="#334155", va="center", ha="center",
+    )
+
+    assert_no_clip(fig)
     out_png.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(out_png, dpi=100)
     plt.close(fig)
