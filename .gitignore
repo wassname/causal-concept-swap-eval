@@ -1,0 +1,15 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+outputs/
+slop/
+scripts/scratch/
+tests/tdd/
+.local/
+.env
+*.pt
+*.safetensors
+*.ckpt.jsonl
+*.egg-info/
