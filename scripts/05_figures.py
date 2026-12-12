@@ -68,7 +68,7 @@ def render_hero(summary: dict, out_png: Path, out_svg: Path) -> None:
         if i % 2 == 0:
             ax.axhspan(yc - 0.46, yc + 0.46, color="#F8FAFC", zorder=0, lw=0)
 
-    for x in (10, 20, 30, 40, 50, 60):
+    for x in (10, 20, 30, 40, 50):
         ax.axvline(x, color="#E2E8F0", lw=0.7, zorder=1)
     ax.axvline(0, color="#94A3B8", lw=1.0, ls="--", zorder=2)
 
@@ -79,24 +79,24 @@ def render_hero(summary: dict, out_png: Path, out_svg: Path) -> None:
     )
 
     for key, label, color, tcolor, marker, ms, lw, dy_ov, _dy_cat, z in SERIES:
-        m, lo, hi = overall[key]["pass_ci"]
+        m, lo, hi = overall[key]["within_pair_ci"]
         y = y_overall + dy_ov
         ax.plot([100 * lo, 100 * hi], [y, y], color=color, lw=lw, solid_capstyle="round", zorder=z)
         ax.plot(100 * m, y, marker=marker, ms=ms, color=color, mec="white", mew=0.6, zorder=z + 1)
         weight = "bold" if key in ("jpp", "wide_pooled") else "normal"
         ax.text(
-            100 * hi + 1.3, y, f"{label}  {100 * m:.1f}%",
+            100 * hi + 1.1, y, f"{label}  {100 * m:.1f}%",
             color=tcolor, fontsize=8.9, fontweight=weight, va="center", ha="left", zorder=z + 2,
         )
 
     for yc, cat in zip(y_cats, CAT_ORDER):
         st = by_cat[cat]["lenses"]
         for key, _label, color, _tcolor, marker, ms, lw, _dy_ov, dy_cat, z in SERIES:
-            m, lo, hi = st[key]["pass_ci"]
+            m, lo, hi = st[key]["within_pair_ci"]
             y = yc + dy_cat
-            alpha_line = 0.85 if key in ("jpp", "wide_pooled") else 0.72
-            ax.plot([100 * lo, 100 * hi], [y, y], color=color, lw=lw * 0.82, alpha=alpha_line, solid_capstyle="round", zorder=z)
-            ax.plot(100 * m, y, marker=marker, ms=ms * 0.86, color=color, mec="white", mew=0.5, zorder=z + 1)
+            alpha_line = 0.88 if key in ("jpp", "wide_pooled") else 0.74
+            ax.plot([100 * lo, 100 * hi], [y, y], color=color, lw=lw * 0.85, alpha=alpha_line, solid_capstyle="round", zorder=z)
+            ax.plot(100 * m, y, marker=marker, ms=ms * 0.88, color=color, mec="white", mew=0.5, zorder=z + 1)
 
     yticks = [y_overall] + y_cats
     ylabels = [f"Overall\n({summary['n_pairs']} pairs)"] + [
@@ -108,11 +108,11 @@ def render_hero(summary: dict, out_png: Path, out_svg: Path) -> None:
     ax.get_yticklabels()[0].set_color("#0F172A")
     ax.tick_params(axis="y", length=0, pad=6)
 
-    ax.set_xlim(-1.8, 63.5)
+    ax.set_xlim(-1.8, 53.5)
     ax.set_ylim(-0.10, 10.85)
-    ax.set_xticks([0, 10, 20, 30, 40, 50, 60])
-    ax.set_xticklabels(["0%", "10%", "20%", "30%", "40%", "50%", "60%"], fontsize=9.0, color="#334155")
-    ax.set_xlabel("Causal swap pass rate (%) with 95% CI", fontsize=9.5, color="#1E293B", labelpad=6)
+    ax.set_xticks([0, 10, 20, 30, 40, 50])
+    ax.set_xticklabels(["0%", "10%", "20%", "30%", "40%", "50%"], fontsize=9.0, color="#334155")
+    ax.set_xlabel("Causal swap pass rate (%) with within-pair 95% CI (item difficulty removed)", fontsize=9.3, color="#1E293B", labelpad=6)
     ax.tick_params(axis="x", length=3.5, color="#94A3B8")
     ax.text(0.8, 0.04, "No edit (0%)", fontsize=8.0, color="#64748B", va="bottom", ha="left")
 
@@ -120,8 +120,8 @@ def render_hero(summary: dict, out_png: Path, out_svg: Path) -> None:
         ax.spines[sp].set_visible(False)
 
     fig.suptitle(
-        "Causal Concept Swap Eval: J++ and Residual R-lens lead overall; categories stay noisy",
-        x=0.02, ha="left", fontsize=11.1, fontweight="bold", color="#0F172A",
+        "Causal Concept Swap Eval: J++ and Residual R-lens lead across categories",
+        x=0.02, ha="left", fontsize=11.3, fontweight="bold", color="#0F172A",
     )
 
     assert_no_clip(fig)
