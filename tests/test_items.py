@@ -2,14 +2,29 @@
 
 from pathlib import Path
 
-from causal_concept_swap.items import expand_pairs, outcome, seen_in_output, seen_tokens
+from causal_concept_swap.cards import dedup_tokens, render_demo_card_md
+from causal_concept_swap.items import (
+    answer_bypass_in_top,
+    diff_outside_clue,
+    expand_pairs,
+    outcome,
+    seen_in_output,
+    seen_tokens,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
 def test_holdout_and_selectivity_zero_leakage():
+    import json
+
+    raw_holdout = json.loads((ROOT / "data/holdout_pairs.json").read_text())["pairs"]
+    assert len(raw_holdout) == 160
+    for p in raw_holdout:
+        assert diff_outside_clue(p) == "", f"{p['pair']}: {diff_outside_clue(p)}"
+
     holdout, tools = expand_pairs(ROOT / "data/holdout_pairs.json")
-    assert len(holdout) == 218
+    assert len(holdout) == 320
     assert len(tools) >= 1
     for it in holdout:
         assert not seen_tokens(it), f"Prompt leak in {it['name']}: {seen_tokens(it)}"
@@ -40,3 +55,52 @@ def test_outcome_parser_text_chess_and_tool():
     tool_it = {"format": "tool", "answer": ["df"], "tgt_answer": ["free"], "unchanged": False}
     rep = '<think>check ram</think>\n<tool_call>\n{"name": "bash", "arguments": {"command": "free -h"}}\n</tool_call>'
     assert outcome(rep, tool_it) == "target"
+
+
+def test_amended_v3_gates_and_card_renderer():
+    good_pair = {
+        "a": {"user": "A traveler feels parched. Go north or south?", "clue": "feels parched"},
+        "b": {"user": "A traveler feels hungry. Go north or south?", "clue": "feels hungry"},
+    }
+    bad_pair = {
+        "a": {"user": "A pilgrim feels calm. Go north or south?", "clue": "feels calm"},
+        "b": {"user": "A prankster feels angry. Go north or south?", "clue": "feels angry"},
+    }
+    assert diff_outside_clue(good_pair) == ""
+    assert "differs outside clue" in diff_outside_clue(bad_pair)
+    assert dedup_tokens([" Ruby", "Ruby", " gem", "GEM", " code"], 6) == [" Ruby", " gem", " code"]
+    assert answer_bypass_in_top(["Paris", "French", "Europe"], ["Paris"]) == ["Paris"]
+    assert answer_bypass_in_top(["French", "Europe", "culture", "Paris"], ["Paris"], k=3) == []
+
+    demo = {
+        "user": "A prompt with clue here.",
+        "clue": "clue here",
+        "jpp_span_top6": [" Ruby", "Ruby", " code"],
+        "baseline_think": "Thinking cleanly.",
+        "baseline_answer": "cargo",
+        "src": [" Rust"],
+        "tgt": [" Ruby"],
+        "answer": ["cargo"],
+        "tgt_answer": ["gem"],
+        "edits": {
+            "jpp": {
+                "think": "Looping loop.",
+                "answer": "gem",
+                "label": "target",
+                "incoherent": True,
+                "ctrl_hit": False,
+                "strict_pass": False,
+            }
+        },
+        "alternate": {
+            "user": "A prompt with other clue.",
+            "clue": "other clue",
+            "jpp_span_top6": [" Rust", "rust"],
+            "baseline_think": "Clean alt.",
+            "baseline_answer": "gem",
+        },
+    }
+    md = render_demo_card_md(demo)
+    assert "«Ruby · code»" in md
+    assert "gem ✗" in md
+    assert "gem ✓" not in md

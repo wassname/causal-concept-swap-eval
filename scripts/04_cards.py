@@ -22,7 +22,7 @@ def main() -> None:
     lines = [
         "# Verbatim Holdout Demo Cards",
         "",
-        "Each card shows one prompt from the frozen 109-pair holdout (`Qwen/Qwen3-4B`, thinking on, `T = 0.7`, draw 0) using the three-column layout (**Role | Text | Answer**).",
+        "Each card shows one prompt from the frozen 160-pair v3 holdout (`Qwen/Qwen3-4B`, thinking on, `T = 0.7`, draw 0) using the three-column layout (**Role | Text | Answer**).",
         "",
         "- **Underlined span**: the hidden-concept clue chosen before viewing any edits.",
         "- **`↳ 🔍 J++ span contrast`**: top six tokens from pooling J++ ranks across the underlined clue at layers 22 and 26, minus words also ranked in the alternate clue. This is a relative contrast, not an absolute readout.",
