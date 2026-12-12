@@ -144,7 +144,7 @@ def render_social_preview(summary: dict, out_png: Path) -> None:
     fig.text(0.06, 0.84, "Causal Concept Swap Eval", fontsize=34, fontweight="bold", color="#0F172A", ha="left", va="top")
     fig.text(
         0.06, 0.72,
-        "Swap an unnamed concept inside a reasoning model; test if the decision flips",
+        "Swap a concept unverbalised in the prompt. Does the answer change?",
         fontsize=17, color="#475569", ha="left", va="top",
     )
 
