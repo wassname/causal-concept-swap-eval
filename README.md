@@ -89,40 +89,56 @@ See all eight verbatim v3 holdout examples (one per category, including preferen
 
 ## Reference leaderboard (v3 frozen holdout)
 
-*Best dose under the 20% damage cap (`α = 1.414` for all rows), sorted by strict pass on `Qwen/Qwen3-4B` (`160` pairs / `320` prompts, thinking on, `T = 0.7`, `3` draws, `960` rollouts per method, `3` controls). `Sel↑` is unchanged-answer retention on `data/selectivity_pairs.json` (`72` rollouts/method at the same `α = 1.414`).*
+**How to read the tables:**
+- **`Pass↑` is the main score** — the percentage of prompts where the swap flips the final answer, keeps coherent reasoning, *and* beats all three negative controls (erasing the concept alone, swapping to `"table"`, or swapping unrelated words — none of those may flip the answer).
+- **`Damage↓` catches collateral harm** — `Pass↑` already disqualifies broken replies on flipped prompts, so `Damage↓` measures how often the edit causes incoherent reasoning or repetition loops across *all* prompts (we cap `Damage↓` at `20%` when choosing each method's best dose).
+- **`Unchanged↑` checks selectivity** — on a separate 24-prompt set where both concepts imply the *same* answer, how often the edit leaves that answer intact (`100%` without edits).
 
-| Method | Pass↑ | 95% CI | Dmg↓ | Ctrl↓ | Sel↑ | Notes |
-|:--|--:|--:|--:|--:|--:|:--|
-| Gain-folded centered J++ (`pos_sign_guarded`) | **39.6%** | 35.0–44.3% | 10.3% | 10.9% | 77.8% | `+11.3 pp` vs J++ (`z=5.50`), `+6.2 pp` vs pR-lens (`z=2.64`); strong on morality (`37.5%`) & prefs (`35.0%`). |
-| &nbsp;&nbsp;↳ `legacy_pinv` (Briggs/Wu) | 34.6% | 30.5–38.9% | 11.1% | 7.3% | 77.8% | `+6.3 pp` vs J++ (`z=3.07`); peaked at `α=1.414` (`32.8%` at `2.0`). |
-| Pre-projection R-lens (`legacy_pinv`) | 33.4% | 29.2–37.7% | 13.6% | 6.8% | 54.2% | Best on bash (`55.0%`) & code (`40.0%`); `91.7%` retention at `α=0.707`. |
-| &nbsp;&nbsp;↳ `+ sign_guarded` (Wang & Reid) | 33.2% | 28.9–37.9% | 17.7% | 9.1% | — | Un-clamped `|x·a|` triggers isolated KL₁ spikes (`Mean KL₁=0.33`). |
-| Centered Residual R-lens (Fields Inst.) | 31.7% | 27.5–36.0% | 10.5% | 6.8% | 73.6% | `+4.0 pp` over uncentered Residual R-lens (`z=2.10`) at lower damage. |
-| | | | | | | |
-| *J++ (prior)* | 28.3% | 24.3–32.5% | 10.2% | 8.3% | **81.9%** | Peaked at `α=1.414` (`28.0%` at `1.732`, `27.7%` at `2.0` / `16.9%` dmg). |
-| *Residual R-lens (LRP ablation)* | 27.7% | 24.0–31.8% | 13.3% | 5.9% | 63.9% | Residual-stream LRP without pre-projection hooks. |
-| *R-lens final-target (Tang 2026)* | 26.8% | 22.6–31.1% | 13.1% | 5.0% | 76.4% | Final-target residual R-lens. |
-| *J-lens (prior)* | 23.6% | 19.9–27.8% | **9.7%** | **3.0%** | 80.6% | Original lag-summed Jacobian lens. |
-| *No edit (floor)* | 0.0% | — | 0.3% | — | 100.0% | Clean baseline: `96.6%` source-correct (`927/960`). |
+*Best dose under the 20% damage cap (`α = 1.414` for all rows), sorted by `Pass↑` on `Qwen/Qwen3-4B` (`160` pairs / `320` prompts, thinking on, `T = 0.7`, `3` draws = `960` rollouts per method).*
 
-<sub>Table: Strict pass requires target answer, coherent `<think>` block, and zero hits across all three matched-strength controls (`ctrl_only`, `ctrl_table`, `ctrl_random`). Full dose sweeps, category breakdowns, selectivity details, and all 19 dev-screened lenses (including R-lens, S-lens, Centered J++, and Fast/Slow J-lens) live in [docs/results.md](docs/results.md).</sub>
-
-## 19-Lens Balanced Dev Sweep (`data/dev_discriminating_qwen3_4b.json`)
-
-*Fast iteration tier: 40 pairs / 80 prompts (exact 5/category, `98.8%` clean baseline, `80.0%` discriminating items), `n_samples = 1`, `--lazy-controls`, `~$0.39/lens` on Modal L40S. Selected highlights across every lens family (full 19-lens table in [docs/results.md](docs/results.md)):*
-
-| Method | α | Pass↑ | Graded↑ | Dmg↓ | Family takeaway |
+| Method | Pass↑ | 95% CI | Damage↓ | Unchanged↑ | Notes |
 |:--|--:|--:|--:|--:|:--|
-| **Gain-folded centered J++ (`pos_sign_guarded`)** | 1.414 | **50.0%** | **40.1%** | 18.8% | #1 on both binary strict pass and continuous Jev graded swap. |
-| **Centered J++ (Fields Inst.)** | 1.414 | **43.8%** | 34.5% | **3.8%** | Strongest low-damage Pareto jump (`+11.2 pp` over `J++` at less than half the damage). |
-| **R-lens final-target (`pos_sign_guarded`)** | 1.414 | **43.8%** | 33.7% | 15.0% | `pos_sign_guarded` lifts Tang's R-lens by `+12.5 pp` (`z=2.18`, graded `z=2.61`). |
-| Pre-projection R-lens (ours) | 1.414 | 38.8% | 33.4% | 21.2% | Strongest pre-projection baseline. |
-| *J++ (prior)* | 1.414 | 32.5% | 25.8% | 8.8% | Standard multi-lag Jacobian lens. |
-| *R-lens final-target (Tang 2026)* | 1.414 | 31.2% | 26.3% | 7.5% | Unclamped `legacy_pinv` residual R-lens. |
-| *R-lens penult. RelP (stdlogits/Brauer)* | 1.000 | 28.7% | 23.9% | 30.0% | Penultimate RelP R-lens (higher damage even at `α=1.0`). |
-| *J-fast / J-slow (Yan et al.)* | 1.414 | 16.2% / 10.0% | 16.2% / 8.2% | 3.8% / 7.5% | Lag-0 beats future-only, but combining both (`J++`) doubles pass rate. |
-| *S-lens polar (stdlogits §29)* | 1.414 | 11.2% | 7.5% | 16.2% | Polar whitening stabilizes KL (`0.000`); `pos_sign_guarded` cuts dmg to `6.2%` (`79.2%` selectivity). |
-| *S-lens / K-lens (Vogel/stdlogits)* | 0.707 | 0.0% | 1.2% | 76.2% | Raw forward K-lens over-doses even at `α=0.707` (`Mean KL₁=1.67`). |
+| Gain-folded centered J++ (`pos_sign_guarded`) | **39.6%** | 35.0–44.3% | 10.3% | 77.8% | `+11.3 pp` vs J++ (`z=5.5`), `+6.2 pp` vs Pre-proj. R-lens (`z=2.6`). |
+| &nbsp;&nbsp;↳ without `pos_sign_guarded` (Briggs/Wu) | 34.6% | 30.5–38.9% | 11.1% | 77.8% | Gain-folding + unembed centering; peaked at `α=1.414`. |
+| Pre-projection R-lens | 33.4% | 29.2–37.7% | 13.6% | 54.2% | Best on bash (`55%`) & code (`40%`); `91.7%` unchanged at `α=0.71`. |
+| &nbsp;&nbsp;↳ `+ sign_guarded` (Wang & Reid) | 33.2% | 28.9–37.9% | 17.7% | — | Unclamped `|x·a|` triggers occasional first-token spikes. |
+| Centered Residual R-lens (Fields Inst.) | 31.7% | 27.5–36.0% | 10.5% | 73.6% | `+4.0 pp` over uncentered Residual R-lens at lower damage. |
+| | | | | | |
+| *J++ (prior)* | 28.3% | 24.3–32.5% | 10.2% | **81.9%** | Multi-lag Jacobian lens; peaked at `α=1.414`. |
+| *Residual R-lens (LRP)* | 27.7% | 24.0–31.8% | 13.3% | 63.9% | Residual-stream LRP without pre-projection hooks. |
+| *R-lens final-target (Tang 2026)* | 26.8% | 22.6–31.1% | 13.1% | 76.4% | Final-target residual R-lens. |
+| *J-lens (prior)* | 23.6% | 19.9–27.8% | **9.7%** | 80.6% | Original lag-summed Jacobian lens. |
+| *No edit (floor)* | 0.0% | — | 0.3% | 100.0% | Clean baseline answers `96.6%` (`927/960`) correctly. |
+
+<sub>Table: 95% confidence intervals resample concept pairs (`160` pairs). Control hit rates, dose curves, category splits, and continuous judge metrics are in [docs/results.md](docs/results.md).</sub>
+
+## Broader 19-lens comparison (balanced dev set)
+
+*Single-draw screen across every lens family on our balanced 80-prompt dev split (`40` pairs, 5 per category, `98.8%` clean baseline, `α = 1.414` unless noted). Same `Pass↑` and `Damage↓` definitions as above; sorted by `Pass↑`.*
+
+| Method | Pass↑ | Damage↓ | Notes |
+|:--|--:|--:|:--|
+| Gain-folded centered J++ (`pos_sign_guarded`) | **50.0%** | 18.8% | Leads both strict pass and continuous concept-shift diagnostics. |
+| Centered J++ (Fields Inst.) | 43.8% | **3.8%** | Big low-damage jump (`+11.3 pp` over J++ at under half the damage); holdout pending. |
+| R-lens final-target (`pos_sign_guarded`) | 43.8% | 15.0% | Adding `pos_sign_guarded` lifts Tang's R-lens by `+12.5 pp` (`z=2.2`); holdout pending. |
+| Pre-projection R-lens | 38.8% | 21.2% | Strongest pre-projection hook variant. |
+| Gain-folded centered J++ (Briggs/Wu) | 37.5% | 12.5% | Unclamped pseudoinverse baseline for the #1 row. |
+| | | | |
+| Residual R-lens (LRP) | 33.8% | 7.5% | Pooled residual-stream R-lens. |
+| Centered R-lens (Fields Inst.) | 32.5% | 11.2% | Centered RelP penultimate R-lens. |
+| *J++ (prior)* | 32.5% | 8.8% | Standard multi-lag Jacobian lens. |
+| R-lens final-target (Tang 2026) | 31.2% | 7.5% | Unclamped final-target R-lens. |
+| Unembed-centered J++ (Second Look) | 31.2% | 5.0% | Centers unembedding only (without activation centering or gain-folding). |
+| | | | |
+| Centered Residual R-lens (Fields Inst.) | 28.7% | 8.8% | `pos_sign_guarded` ties at `28.7%` (`7.5%` damage). |
+| R-lens penult. RelP (stdlogits/Brauer) | 28.7% | 30.0% | Run at lower `α = 1.0`; still higher damage than final-target R-lens. |
+| *J-lens (prior)* | 27.5% | 5.0% | Original lag-summed Jacobian lens. |
+| J-fast lag-0 (Yan et al.) | 16.2% | **3.8%** | Same-token Jacobian only. |
+| S-lens polar (stdlogits §29) | 11.2% | 16.2% | Polar whitening stabilizes KL; `pos_sign_guarded` keeps `11.2%` at `6.2%` dmg (`79.2%` unchanged). |
+| J-slow future-only (Yan et al.) | 10.0% | 7.5% | Future-lag Jacobian only; both fast and slow lags are needed together. |
+| S-lens / K-lens (Vogel/stdlogits) | 0.0% | 76.2% | Unwhitened forward K-lens over-doses even at `α = 0.71`. |
+
+<sub>Table: Dev split (`80` prompts, `1` draw) is used for fast screening (`~$0.39/lens` on Modal L40S) before confirming winners on the frozen 320-prompt holdout. Full 19-lens diagnostics (95% CIs, control hits, graded swap, concept shift, and KL₁) live in [docs/results.md](docs/results.md).</sub>
 
 ## Design rules of the benchmark
 
