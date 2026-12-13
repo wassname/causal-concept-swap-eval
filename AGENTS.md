@@ -16,7 +16,7 @@ Provide a clean, reproducible, zero-leakage benchmark for evaluating whether act
 
 - At most 8 code/doc files in any directory (`just layout` checks this).
 - Package code: `src/causal_concept_swap/`
-- Numbered entry scripts: `scripts/01..05_*.py` (one-off work goes in ignored `scripts/scratch/`)
+- Numbered entry scripts: `scripts/01..07_*.py` (one-off work goes in ignored `scripts/scratch/`)
 - Tests mirroring package: `tests/test_*.py` (one-off debug tests go in ignored `tests/tdd/`)
 - Datasets: `data/`
 - Figures & reports: `docs/`

@@ -1,18 +1,17 @@
 #!/usr/bin/env python3
 """Local RTX 3090 (24 GB) evaluator for the unseen-concept swap eval (Qwen3-4B).
 
-Key differences from Modal scripts/workshop_unseen_concept_eval.py (math is identical):
+Key features (vectorized fused math identical to reference pseudoinverse edits):
   - Keeps the 1.57 GB pooled 4-lens fp16 bundle in CPU RAM; only moves tiny [K, width] per-item bases to GPU (~50 MB).
   - Cross-prompt batching + DynamicCache.batch_select_indices compaction drops finished sequences immediately so
     long stragglers (up to 4096 tokens) do not stall finished rows.
   - Automatic OOM halving on max_batch_rows, incremental JSONL checkpoint/resume, and full GPU VRAM/throughput run.md log.
 
 Usage:
-  PYTHONPATH=. .venv/bin/python scripts/01_run_eval.py \
-      --pairs data/selectivity_pairs.json \
-      --names src/slow_modes/workshop/reusable/unseen_concept_unchanged_v2.eligible.txt \
+  uv run python scripts/01_run_eval.py \
+      --pairs data/holdout_pairs.json \
       --plan outputs/eval_plan.json \
-      --tag v2_unch_local --max-batch-rows 48
+      --tag v3_local --max-batch-rows 48
 -- AGY/Gemini 4 Neon
 """
 
@@ -42,22 +41,38 @@ OUT_DIR = Path("outputs")
 LAYERS = list(range(14, 29))
 RESID_LENSES = ("jlens", "jpp", "resid_pooled")
 LENSES = ("jlens", "jpp", "resid_pooled", "wide_pooled")
+KNOWN_EDIT_RULES = ("legacy_pinv", "positive_pinv", "positive_qr", "sign_guarded", "pos_sign_guarded", "microlens_swap")
 METHODS = ("edit", "ctrl_only", "ctrl_table", "ctrl_random")
 NEW_TOKENS = {"off": 48, "on": 1536}
 FORCE_SUFFIX = "\n\nI should answer now.\n</think>\n\n"
 FORCE_TOKENS = 64
 
 
+def strip_rule_suffix(name: str) -> tuple[str, str | None]:
+    for r in KNOWN_EDIT_RULES:
+        suf = f"__{r}"
+        if name.endswith(suf):
+            return name[: -len(suf)], r
+    return name, None
+
+
+def rule_of(name: str, default_rule: str) -> str:
+    _, r = strip_rule_suffix(name)
+    return r if r is not None else default_rule
+
+
 def base_lens(name: str) -> str:
-    return name.split("@")[0].split(":")[0]
+    core, _ = strip_rule_suffix(name)
+    return core.split("@")[0].split(":")[0]
 
 
 def part_of(name: str) -> str | None:
-    return name.split("@")[1].split(":")[0] if "@" in name else None
+    core, _ = strip_rule_suffix(name)
+    return core.split("@")[1].split(":")[0] if "@" in core else None
 
 
 def build_part_basis(V_part: torch.Tensor, ns: int) -> dict[str, torch.Tensor]:
-    """Exact per-hook basis and orthonormal source subspace (identical to workshop_unseen_concept_eval.py)."""
+    """Exact per-hook basis and orthonormal source subspace (exact fused low-rank basis)."""
     Vf = V_part.double()
     P = torch.linalg.pinv(Vf).T.float()
     V_src = Vf[:, :ns]
@@ -89,9 +104,12 @@ def compute_edit_delta(
     latch: bool = False,
     alphas: torch.Tensor | None = None,
     norm_cap: float | None = None,
+    mean_h: torch.Tensor | None = None,
 ) -> torch.Tensor:
-    """Identical edit delta calculation to workshop_unseen_concept_eval.py."""
+    """Compute concept-swap delta for activations x [..., width] (supports optional residual centering)."""
     xf = x.float()
+    if mean_h is not None:
+        xf = xf - mean_h.float()
     if rule == "positive_qr":
         Q_src = part_basis["Q_src"]
         v_src_dir = part_basis["v_src_dir"]
@@ -108,6 +126,37 @@ def compute_edit_delta(
         if add:
             delta = delta + proj_c.norm(dim=-1, keepdim=True) * v_tgt_dir
         delta = delta * gate.unsqueeze(-1).to(xf.dtype)
+    elif rule == "sign_guarded":
+        # Wang & Reid (2026, arXiv:2609.32102): x_G = x + |x^T a|(b - a)
+        v_src_dir = part_basis["v_src_dir"]
+        v_tgt_dir = part_basis["v_tgt_dir"]
+        mag = (xf @ v_src_dir).abs().unsqueeze(-1)
+        delta = torch.zeros_like(xf)
+        if remove:
+            delta = delta - mag * v_src_dir
+        if add:
+            delta = delta + mag * v_tgt_dir
+    elif rule == "pos_sign_guarded":
+        # Multi-layer residual-safe sign-guarded edit: clamps negative projections to 0 so
+        # stacked residual layers (adjacent-layer cos ~0.89) never exponentially re-amplify x^T a < 0.
+        v_src_dir = part_basis["v_src_dir"]
+        v_tgt_dir = part_basis["v_tgt_dir"]
+        mag = (xf @ v_src_dir).clamp_min(0.0).unsqueeze(-1)
+        delta = torch.zeros_like(xf)
+        if remove:
+            delta = delta - mag * v_src_dir
+        if add:
+            delta = delta + mag * v_tgt_dir
+    elif rule == "microlens_swap":
+        # Zahedi, Zhu & Wu (2026, arXiv:2611.13322): h' = h - (h . a) a + s |h . a| b
+        v_src_dir = part_basis["v_src_dir"]
+        v_tgt_dir = part_basis["v_tgt_dir"]
+        proj = (xf @ v_src_dir).unsqueeze(-1)
+        delta = torch.zeros_like(xf)
+        if remove:
+            delta = delta - proj * v_src_dir
+        if add:
+            delta = delta + proj.abs() * v_tgt_dir
     elif rule == "positive_pinv":
         V, P = part_basis["V"], part_basis["P"]
         c = xf @ P
@@ -141,7 +190,7 @@ def compute_edit_delta(
             a = a.unsqueeze(-1)
         delta = a * delta
     if norm_cap is not None:
-        max_norm = norm_cap * xf.norm(dim=-1, keepdim=True).clamp_min(1e-12)
+        max_norm = norm_cap * x.float().norm(dim=-1, keepdim=True).clamp_min(1e-12)
         d_norm = delta.norm(dim=-1, keepdim=True).clamp_min(1e-12)
         delta = delta * (max_norm / d_norm).clamp_max(1.0)
     return delta
@@ -180,11 +229,13 @@ class FusedLegacyPinvContext:
         layers: list[int],
         keys: tuple[str, ...],
         dev: torch.device,
+        mean_h: dict[int, torch.Tensor] | None = None,
     ):
         B = len(row_meta)
         k_max = max(group_specs[gkey][1] for gkey, _ in row_meta if gkey is not None)
         self.layers = layers
         self.keys = keys
+        self.mean_h = mean_h
         self.A: dict[int, dict[str, torch.Tensor]] = {}
         self.B_T: dict[int, dict[str, torch.Tensor]] = {}
 
@@ -299,6 +350,11 @@ def main() -> None:
     ap.add_argument("--plan", required=True, help="Eval plan JSON path")
     ap.add_argument("--tag", required=True, help="Output tag -> curve_<tag>.json")
     ap.add_argument("--lens-bundle", default=str(DEFAULT_LENS_BUNDLE), help="Compact fp16 4-lens .pt bundle")
+    ap.add_argument(
+        "--extra-lens-bundle",
+        default="",
+        help="Optional additive extra-lenses .pt bundle (e.g. .local/lens_cache/qwen3_4b_extra_lenses_fp16.pt)",
+    )
     ap.add_argument("--model-dir", default=str(MODEL_SNAPSHOT), help="Local cached Qwen3-4B snapshot")
     ap.add_argument("--max-batch-rows", type=int, default=48, help="Max concurrent rows per decode batch (auto-halves on OOM)")
     ap.add_argument("--prompts-per-batch", type=int, default=2, help="How many prompts to pack into one lens batch")
@@ -355,12 +411,29 @@ def main() -> None:
             args.model_dir, local_files_only=True, dtype=torch.bfloat16
         ).to(dev).eval()
         W_U_cpu = model.lm_head.weight.detach().float().cpu()
+        W_U_mean_cpu = W_U_cpu.mean(dim=0, keepdim=True)
+        norm_w_cpu = model.model.norm.weight.detach().float().cpu()
         EOS = {tok.convert_tokens_to_ids("<|im_end|>"), tok.convert_tokens_to_ids("<|endoftext|>")}
         PAD = tok.convert_tokens_to_ids("<|endoftext|>")
         force_ids = tok.encode(FORCE_SUFFIX, add_special_tokens=False)
 
         print(f"Loading compact 4-lens fp16 bundle on CPU RAM from {args.lens_bundle}...", flush=True)
         J_cpu = torch.load(args.lens_bundle, map_location="cpu", weights_only=True)
+        lens_meta: dict[str, dict] = {}
+        mean_h_cpu: dict[int, torch.Tensor] = {}
+        if args.extra_lens_bundle:
+            print(f"Loading additive extra-lens bundle from {args.extra_lens_bundle}...", flush=True)
+            extra_cpu = torch.load(args.extra_lens_bundle, map_location="cpu", weights_only=False)
+            lens_meta.update(extra_cpu.get("meta", {}))
+            if "mean_h" in extra_cpu and isinstance(extra_cpu["mean_h"], dict):
+                mean_h_cpu = {int(l): t.float().cpu() for l, t in extra_cpu["mean_h"].items()}
+            for k, v in extra_cpu.items():
+                if k in ("layers", "meta", "stats", "norm_w", "mean_h"):
+                    continue
+                if isinstance(v, dict):
+                    J_cpu[k] = v
+            del extra_cpu
+        mean_h_gpu: dict[int, torch.Tensor] = {l: t.to(dev) for l, t in mean_h_cpu.items()}
         t_load = time.perf_counter() - t_start
         model_vram_gb = torch.cuda.memory_allocated() / (1024**3)
         print(f"Loaded model ({model_vram_gb:.2f} GB VRAM) + CPU lenses in {t_load:.1f}s", flush=True)
@@ -414,17 +487,44 @@ def main() -> None:
             v, idx = logp.topk(5)
             return [[tok.decode([int(j)]), round(float(x), 2)] for x, j in zip(v, idx)]
 
+        def is_resid_lens(bname: str) -> bool:
+            meta = lens_meta.get(bname, {})
+            if "space" in meta:
+                return meta["space"] == "resid"
+            if bname in RESID_LENSES:
+                return True
+            mat_key = meta.get("base", bname)
+            sample_l = next(iter(J_cpu[mat_key]))
+            return J_cpu[mat_key][sample_l].shape[1] == W_U_cpu.shape[1]
+
+        def lens_mean_h(lens_name: str) -> dict[int, torch.Tensor] | None:
+            bname = base_lens(lens_name)
+            meta = lens_meta.get(bname, {})
+            if meta.get("use_mean_h", False):
+                assert mean_h_gpu, f"Lens {lens_name!r} requires mean_h in extra lens bundle"
+                return mean_h_gpu
+            return None
+
         def build_lens_basis_gpu(lens_name: str, src_ids: list[int], tgt_id: int) -> dict:
             """Compute tiny per-layer bases on CPU from CPU J bundle, move only small bases to GPU."""
-            U = W_U_cpu[src_ids + [tgt_id]]  # [K, d_model]
-            ns = len(src_ids)
             bname = base_lens(lens_name)
             part = part_of(lens_name)
+            meta = lens_meta.get(bname, {})
+            mat_key = meta.get("base", bname)
+            U = W_U_cpu[src_ids + [tgt_id]]  # [K, d_model]
+            if meta.get("center_unembed", False):
+                U = U - W_U_mean_cpu
+            if meta.get("fold_norm_w", False):
+                U = U * norm_w_cpu.unsqueeze(0)
+            ns = len(src_ids)
+            resid_mode = is_resid_lens(bname)
             out = {}
             for l in layers_for(lens_name):
-                J_l = J_cpu[bname][l].float()  # [d_model, width] on CPU
+                J_l = J_cpu[mat_key][l].float()  # [d_model, width] on CPU
                 V = (U @ J_l).T  # [width, K] on CPU
-                if bname in RESID_LENSES:
+                if meta.get("normalize_cols", False):
+                    V = V / V.norm(dim=0, keepdim=True).clamp_min(1e-12)
+                if resid_mode:
                     pb = build_part_basis(V, ns)
                     out[l] = {"resid": {k: v.to(dev) for k, v in pb.items()}}
                 else:
@@ -442,17 +542,22 @@ def main() -> None:
         def register_compact_hooks(st: ExitStack, lens_name: str, ctx) -> None:
             bname = base_lens(lens_name)
             part = part_of(lens_name)
+            resid_mode = is_resid_lens(bname)
+            lens_rule = rule_of(lens_name, edit_rule)
+            mh = lens_mean_h(lens_name)
 
             if isinstance(ctx, FusedLegacyPinvContext):
                 def apply_fused(x: torch.Tensor, l: int, key: str) -> torch.Tensor:
                     xf = x.float()
+                    if ctx.mean_h is not None and key == "resid":
+                        xf = xf - ctx.mean_h[l]
                     h = torch.bmm(xf, ctx.A[l][key])
                     delta = torch.bmm(h, ctx.B_T[l][key])
                     return x + delta.to(x.dtype)
 
                 for l in layers_for(lens_name):
                     blk = model.model.layers[l]
-                    if bname in RESID_LENSES:
+                    if resid_mode:
                         def f_post(m, a, out, l=l):
                             h = apply_fused(out[0] if isinstance(out, tuple) else out, l, "resid")
                             return (h, *out[1:]) if isinstance(out, tuple) else h
@@ -470,6 +575,7 @@ def main() -> None:
                 if not ctx.active_groups:
                     return x
                 x = x.clone()
+                mh_l = mh[l] if (mh is not None and key == "resid") else None
                 for idx_t, alphas_t, basis, ns, add, remove in ctx.active_groups:
                     sub = x.index_select(0, idx_t)
                     delta = compute_edit_delta(
@@ -478,17 +584,18 @@ def main() -> None:
                         ns,
                         add=add,
                         remove=remove,
-                        rule=edit_rule,
+                        rule=lens_rule,
                         latch=edit_latch,
                         alphas=alphas_t,
                         norm_cap=edit_norm_cap,
+                        mean_h=mh_l,
                     )
                     x.index_copy_(0, idx_t, sub + delta.to(x.dtype))
                 return x
 
             for l in layers_for(lens_name):
                 blk = model.model.layers[l]
-                if bname in RESID_LENSES:
+                if resid_mode:
                     def f_post(m, a, out, l=l):
                         h = apply_edit(out[0] if isinstance(out, tuple) else out, l, "resid")
                         return (h, *out[1:]) if isinstance(out, tuple) else h
@@ -532,13 +639,21 @@ def main() -> None:
             cur_pos = position_ids[:, -1:].clone()
 
             if lens_name and row_meta is not None:
-                if edit_rule == "legacy_pinv" and edit_norm_cap is None:
+                lens_rule = rule_of(lens_name, edit_rule)
+                if lens_rule == "legacy_pinv" and edit_norm_cap is None:
                     bname = base_lens(lens_name)
                     part = part_of(lens_name)
-                    hkeys = ("resid",) if bname in RESID_LENSES else tuple(
+                    hkeys = ("resid",) if is_resid_lens(bname) else tuple(
                         k for k in ("mlp", "attn") if part in (None, k)
                     )
-                    ctx = FusedLegacyPinvContext(row_meta, group_specs, layers_for(lens_name), hkeys, dev)
+                    ctx = FusedLegacyPinvContext(
+                        row_meta,
+                        group_specs,
+                        layers_for(lens_name),
+                        hkeys,
+                        dev,
+                        mean_h=lens_mean_h(lens_name),
+                    )
                 else:
                     ctx = CompactHookContext(row_meta, group_specs, dev)
             else:
@@ -933,7 +1048,7 @@ def main() -> None:
         with run_md_path.open("a") as f:
             f.write("\n".join(summary) + "\n")
 
-    # Assemble final JSON in exact workshop_unseen_concept_eval.py schema
+    # Assemble final curve JSON
     out = {
         "config": {
             "stage": args.stage,

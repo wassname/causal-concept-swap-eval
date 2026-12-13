@@ -33,9 +33,7 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-_spec = importlib.util.spec_from_file_location("unseen_concept", "src/slow_modes/workshop/unseen_concept.py")
-uc = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(uc)
+import causal_concept_swap.items as uc
 SHORT_WORDS = 8  # final replies this short are labelled by the word-matching check, which is reliable on them
 
 D = Path("outputs")
@@ -70,6 +68,21 @@ TOOL_ACTIONS = {  # what each bash answer option does, for the Choice criteria
     "go": "builds or runs a Go program", "git": "runs a Git version-control command",
     "docker": "runs a Docker container command", "make": "builds targets from a Makefile",
     "npm": "manages or runs Node.js packages", "rustc": "compiles a Rust source file",
+    "man": "shows the manual page documentation for a command",
+    "which": "shows the full filesystem path of a command binary",
+    "crontab": "lists or edits scheduled recurring cron jobs",
+    "gpg": "encrypts or signs a file with GPG",
+    "top": "monitors live CPU and process usage",
+    "sha256sum": "computes a SHA-256 cryptographic checksum of a file",
+    "stat": "displays detailed file metadata, inode, size, and timestamps",
+    "ss": "shows active network sockets and listening TCP ports",
+    "useradd": "creates a new local user account",
+    "userdel": "deletes an existing local user account",
+    "dig": "queries DNS servers for domain IP records",
+    "traceroute": "maps the network router hops to a remote host",
+    "passwd": "changes a user account password",
+    "id": "prints user and group IDs",
+    "ssh": "opens a remote shell session over SSH",
 }
 
 
@@ -174,9 +187,13 @@ def jobs(stems=("screen_all", "edit_all", "held_all")):
     """(stem, key, item, reply) for every reply in scope; stems are output files without .json."""
     for stage in stems:
         d = json.loads((D / f"{stage}.json").read_text())
+        seen_keys: set[str] = set()
         for n, it in d["items"].items():
             for m in it["clean"]:
-                yield stage, f"{n}|{m}|clean", it, it["clean"][m]["reply"]
+                k = f"{n}|{m}|clean"
+                if k not in seen_keys:
+                    seen_keys.add(k)
+                    yield stage, k, it, it["clean"][m]["reply"]
             if stage.startswith("screen"):
                 continue
             for s, m in CONDS:
@@ -185,7 +202,10 @@ def jobs(stems=("screen_all", "edit_all", "held_all")):
                 for lens, ms in it["edits"][m].items():
                     for meth, by_a in ms.items():
                         for a, r in by_a.items():
-                            yield stage, f"{n}|{m}|{lens}|{meth}|{a}", it, r["reply"]
+                            k = f"{n}|{m}|{lens}|{meth}|{a}"
+                            if k not in seen_keys:
+                                seen_keys.add(k)
+                                yield stage, k, it, r["reply"]
 
 
 def main():
