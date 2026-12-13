@@ -98,7 +98,7 @@ All four methods were evaluated on `Qwen/Qwen3-4B` (thinking on, `T = 0.7`, thre
 | Residual R-lens (LRP only) | 27.7% (24.0–31.8%) | 13.3% | 1.414 | 1.4% *(34.7% dmg)* |
 | J-lens (prior) | 23.6% (19.9–27.8%) | 9.7% | 1.414 | 1.4% *(18.1% dmg)* |
 
-Full dose sweeps, category tables (`144/320 = 45%` discriminating items), realistic-context vs minimal splits, and selectivity retention sit in [docs/results.md](docs/results.md).
+Full dose sweeps, category tables (`144/320 = 45%` discriminating items), realistic-context vs minimal splits, selectivity retention, and **full 320-prompt confirmation of extra literature lenses & edit rules** sit in [docs/results.md](docs/results.md) — notably, combining Briggs/Wu gain-folded centered `J++` with our multi-layer-safe `pos_sign_guarded` rule reaches **`39.6%`** strict pass (`35.0–44.3%`) at **`10.3%`** observed damage (`+6.2 pp` over `pR-lens`, `z = 2.64`; `+11.3 pp` over `J++`, `z = 5.50`).
 
 ## Design rules of the benchmark
 

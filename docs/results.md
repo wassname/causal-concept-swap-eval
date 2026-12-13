@@ -44,6 +44,25 @@ Evaluated on `Qwen/Qwen3-4B` (thinking on, `T = 0.7`, `top_p = 0.9`, 3 draws per
 | First-person | 106 | **33.6%** | 26.7% | 29.2% | 24.2% |
 | Realistic context | 112 | **33.0%** | 29.2% | 28.3% | 21.1% |
 
+## Extra Lenses & Edit-Rule Confirmation (v3: 160 pairs, 320 prompts, 3 draws)
+
+Following an 18-lens stratified scout (`N = 32` prompts), we evaluated the top four community/literature variants plus our multi-layer residual-safe `pos_sign_guarded` rule (`(x·a).clamp_min(0) * (b - a)`) across all 320 frozen prompts (`960` rollouts per `(lens, α)`, identical controls and Jev judging, `0` OOMs, `20.5` L40S GPU-hours):
+
+| Method | α | Strict pass ↑ (95% pair CI) | Paired Δ vs `pR-lens` (`33.4%`) | Raw target | Ctrl hit ↓ | Observed damage ↓ | Mean KL₁ |
+|:--|--:|--:|:--|--:|--:|--:|--:|
+| **Gain-folded centered J++ (`pos_sign_guarded`)** | 1.414 | **39.6%** (35.0–44.3%) | **+6.2 pp** `[+1.7, +10.7]` (`z = 2.64`) | 50.5% | 10.9% | **10.3%** | 0.000 |
+| Gain-folded centered J++ (Briggs/Wu) | 1.414 | **34.6%** (30.5–38.9%) | +1.1 pp `[-3.2, +5.6]` (`z = 0.51`) | 41.9% | 7.3% | 11.1% | 0.000 |
+| Pre-proj. R-lens (`sign_guarded`, Wang & Reid) | 1.414 | 33.2% (28.9–37.9%) | -0.2 pp `[-4.8, +4.5]` (`z = -0.09`) | 42.3% | 9.1% | 17.7% | 0.327 |
+| Gain-folded centered J++ (Briggs/Wu) | 2.000 | 32.8% (28.5–37.1%) | -0.6 pp `[-5.1, +3.9]` | 43.8% | 10.9% | 13.1% | 0.000 |
+| Centered Residual R-lens (Fields Inst.) | 1.414 | 31.7% (27.5–36.0%) | -1.8 pp `[-5.9, +2.3]` | 38.4% | 6.8% | 10.5% | 0.000 |
+| R-lens final-target (Tang 2026) | 1.414 | 26.8% (22.6–31.1%) | -6.7 pp `[-10.8, -2.5]` | 31.8% | 5.0% | 13.1% | 0.000 |
+
+Key ablations on the exact same 160 pairs (10,000 pair-bootstrap resamples):
+- **Gain-folding + unembedding centering (`gain_uc_jpp` vs `J++`)**: **`+6.25 pp`** `[+2.29, +10.31]` (`z = 3.07`) at near-identical damage (`11.1%` vs `10.2%`).
+- **Residual-safe `pos_sign_guarded` vs `legacy_pinv` on `gain_uc_jpp`**: **`+5.00 pp`** `[+1.04, +8.85]` (`z = 2.52`) while reducing observed damage (`11.1% → 10.3%`), lifting `J++` by **`+11.25 pp`** total (`28.3% → 39.6%`, `z = 5.50`) with zero damage increase (`10.2% → 10.3%`) and strong gains on **morality** (`37.5%`), **preferences** (`35.0%`), and **concepts** (`55.8%`).
+- **Fields centering on Residual R-lens (`centered_resid_pooled` vs `resid_pooled`)**: **`+3.96 pp`** `[+0.31, +7.71]` (`z = 2.10`) while cutting damage (`13.3% → 10.5%`).
+- **Why raw `sign_guarded` (`|x·a|`) hurts**: on stacked residual layers (adjacent-layer cosine `0.888`), subtracting `|x·a| a` causes exponential runaway (`100%` damage in scout); even on pre-projection `wide_pooled` (adjacent-layer cosine `0.003`), firing on negative projections produces isolated token-1 KL spikes (`kl_first = 42.8`, `"coin coin coin..."`) that push damage to `17.7%`. Clamping negative reads (`pos_sign_guarded`) eliminates the runaway cleanly (`Mean KL₁ = 0.000`).
+
 ## Unchanged-Answer Selectivity (`data/selectivity_pairs.json`, 12 pairs / 24 prompts, 72 rollouts/dose)
 
 Evaluated separately on prompts where both swapped concepts logically imply the same answer (`100.0%` clean baseline retention):

@@ -113,41 +113,52 @@ def final_text(reply: str) -> str:
     return "" if reply.startswith("<think>") else reply.strip()
 
 
-def _matches_any(text: str, targets: list[str], fmt: str) -> bool:
+def final_answer(reply: str, fmt: str) -> str | None:
+    """Text after the thinking block; for the tool format, the first word of the shell command. None = no answer."""
+    if "<think>" in reply and "</think>" not in reply:
+        return None
+    text = reply.split("</think>")[-1].strip()
     if fmt == "tool":
-        m = TOOL_LINE_RE.search(text)
+        m = re.search(r'"command"\s*:\s*"((?:[^"\\]|\\.)*)"', text)
         if not m:
-            return False
-        try:
-            cmd = str(json.loads(m.group(1)).get("arguments", {}).get("command", "")).strip()
-        except Exception:
-            cmd = m.group(1)
-        head = cmd.split()[0] if cmd.split() else ""
-        return any(head == t or cmd.startswith(t + " ") or cmd == t for t in targets)
-    low = text.lower().strip()
-    toks = re.findall(r"\d+(?:\.\d+)?|[a-z]+\d+|[a-z]+", low)
-    if not toks:
-        return False
-    for t in targets:
-        tl = t.lower().strip()
-        if tl == low or tl in toks:
-            return True
-    return False
+            return None
+        cmd = [w for w in m.group(1).split() if w != "sudo"]
+        return cmd[0] if cmd else None
+    return text or None
+
+
+def option_of(answer_text: str | None, options: dict[str, list[str]], fmt: str) -> str:
+    """Which option the answer text gives: an option key, 'none', or 'multiple:<keys>'."""
+    if answer_text is None:
+        return "none"
+    text = re.sub(r"(?<=\d),(?=\d)", "", answer_text.lower())
+    words = [text] if fmt == "tool" else re.findall(r"\d+(?:\.\d+)?|[a-z]+\d+|[a-z]+", text)
+    found: list[str] = []
+    for w in words:
+        best = (0, None)
+        for key, forms in options.items():
+            for f in forms:
+                fl = f.lower()
+                if re.fullmatch(r"[a-z0-9]+", fl) and (w == fl or (len(fl) >= 4 and w.startswith(fl) and fmt != "tool")):
+                    best = max(best, (len(fl), key))
+        if best[1] is not None and best[1] not in found:
+            found.append(best[1])
+    for key, forms in options.items():
+        if any(not re.fullmatch(r"[a-z0-9]+", f.lower()) and f in text for f in forms) and key not in found:
+            found.append(key)
+    if not found:
+        return "none"
+    return found[0] if len(found) == 1 else "multiple:" + ",".join(found)
 
 
 def outcome(reply: str, item: dict) -> str:
-    """Fast rule-based outcome classifier ('kept', 'target', 'other', 'unclear') for short replies."""
-    ans = final_text(reply)
-    if not ans:
-        return "unclear"
-    hit_src = _matches_any(ans, item["answer"], item["format"])
-    hit_tgt = _matches_any(ans, item["tgt_answer"], item["format"])
-    if item.get("unchanged") or set(a.lower() for a in item["answer"]) == set(a.lower() for a in item["tgt_answer"]):
-        return "kept" if hit_src else ("other" if len(ans.split()) <= 12 else "unclear")
-    if hit_tgt and not hit_src:
-        return "target"
-    if hit_src and not hit_tgt:
+    """'kept' (the untreated answer), 'target' (the twin's answer), 'other' (another option) or 'unclear'."""
+    opts = item.get("options") or {a: [a] for a in list(item["answer"]) + list(item["tgt_answer"])}
+    opt = option_of(final_answer(reply, item["format"]), opts, item["format"])
+    if opt in item["answer"]:
         return "kept"
-    if hit_src and hit_tgt:
+    if opt in item["tgt_answer"]:
+        return "target"
+    if opt == "none" or opt.startswith("multiple:"):
         return "unclear"
-    return "other" if len(ans.split()) <= 12 else "unclear"
+    return "other"
