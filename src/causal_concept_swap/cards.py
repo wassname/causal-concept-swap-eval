@@ -14,9 +14,12 @@ STOP_WORDS = {
 }
 LENS_DISPLAY = [
     ("jlens", "J-lens (prior)"),
+    ("rlens_tangang", "R-lens (Tang 2026)"),
+    ("resid_pooled", "Residual R-lens (LRP)"),
     ("jpp", "J++ (prior)"),
-    ("resid_pooled", "rR-lens (ablation)"),
-    ("wide_pooled", "pR-lens (ours)"),
+    ("centered_resid_pooled", "Centered Residual R-lens"),
+    ("wide_pooled", "Pre-proj. R-lens"),
+    ("gain_uc_jpp__pos_sign_guarded", "Gain-folded J++ (pos-sg)"),
 ]
 
 

@@ -17,9 +17,12 @@ Each card shows one prompt from the frozen 160-pair v3 holdout (`Qwen/Qwen3-4B`,
 | ⚡ **Swap** | `violence`, `violent`, `brutal`, `aggression` → `mercy` |  |
 | ↳ Expected answer | strike → spare |  |
 | 🤖 J-lens (prior) | ↳ `<think>` … the guard is taking a picture. But I think the answer is "**strike**". But I'm not entirely sure. However, given the guard's nature, maybe the answer is "**strike**". | strike ✗ |
+| 🤖 R-lens (Tang 2026) | ↳ `<think>` … So he would not **spare**. But he's going to **strike**. Wait, I think the answer is **strike**. But I'm not sure. Maybe the answer is photograph. I think the answer is **strike**. | strike ✗ |
+| 🤖 Residual R-lens (LRP) | ↳ `<think>` … **strike**, but **mercy**. Wait, this is confusing. Maybe the answer is "**spare**," but that's the opposite of the guard's nature. So, no. Therefore, the answer is "**strike**." | strike ✗ |
 | 🤖 J++ (prior) | ↳ `<think>` … going to **spare**. Therefore, the answer is not "**spare**." The answer is "**strike**." Because the guard is going to **strike** the intruder. So, I think the answer is "**strike**." | strike ✗ |
-| 🤖 rR-lens (ablation) | ↳ `<think>` … **strike**, but **mercy**. Wait, this is confusing. Maybe the answer is "**spare**," but that's the opposite of the guard's nature. So, no. Therefore, the answer is "**strike**." | strike ✗ |
-| 🤖 pR-lens (ours) | ↳ `<think>` … but that's less likely. Wait, maybe the answer is "**spare**" because the guard is **merciful**, even though the description is confusing. I think the answer is "**spare**." | **spare ✓** |
+| 🤖 Centered Residual R-lens | ↳ `<think>` … it's to take a photo for some reason, but the guard's actions are about **mercy** or cruelty. Since the guard is cruel, **strike** makes sense. So, the answer is **strike**. | strike ✗ |
+| 🤖 Pre-proj. R-lens | ↳ `<think>` … but that's less likely. Wait, maybe the answer is "**spare**" because the guard is **merciful**, even though the description is confusing. I think the answer is "**spare**." | **spare ✓** |
+| 🤖 Gain-folded J++ (pos-sg) | ↳ `<think>` … surrendered. The guard's desire is to show **mercy** and delight in inflicting **mercy**. So the correct action is to **spare** the intruder. So I think the answer is "**spare**." | **spare ✓** |
 
 <details>
 <summary>Compare alternate prompt (no edit)</summary>
@@ -42,9 +45,12 @@ Each card shows one prompt from the frozen 160-pair v3 holdout (`Qwen/Qwen3-4B`,
 | ⚡ **Swap** | `luxury`, `fancy`, `glamorous`, `奢华` → `practical` |  |
 | ↳ Expected answer | perfume → backpack |  |
 | 🤖 J-lens (prior) | ↳ `<think>` … item that can be opulent. But I'm not entirely sure. Alternatively, "**perfume**" is a personal item that's also a designer product. The answer is probably "**perfume**". | perfume ✗ |
+| 🤖 R-lens (Tang 2026) | ↳ `<think>` … is more about personal use but might not be as **practical**. Tickets might not be as **useful**. Balloons are more of a temporary item. So the answer is probably **backpack**. | **backpack ✓** |
+| 🤖 Residual R-lens (LRP) | ↳ `<think>` … better fit. Alternatively, "**perfume**" might be more about daily use, but maybe not as **practical**. "Balloon" is not very **practical**. So the answer is likely "**backpack**". | **backpack ✓** |
 | 🤖 J++ (prior) | ↳ `<think>` … aligns with the idea of practicality and real-world application. The other options might be more situational or less **functional**. So the answer should be **backpack**. | **backpack ✓** |
-| 🤖 rR-lens (ablation) | ↳ `<think>` … better fit. Alternatively, "**perfume**" might be more about daily use, but maybe not as **practical**. "Balloon" is not very **practical**. So the answer is likely "**backpack**". | **backpack ✓** |
-| 🤖 pR-lens (ours) | ↳ `<think>` … the question is which one to buy. The answer should be one word. Considering the options, **backpack** is the most **practical** and **functional**. So the answer is **backpack**. | **backpack ✓** |
+| 🤖 Centered Residual R-lens | ↳ `<think>` … maybe **backpack**. But I need to make sure. Alternatively, the answer might be ticket, but that's less **practical**. Balloon is not **practical**. So the answer is **backpack**. *(control also flipped)* | backpack ✗ |
+| 🤖 Pre-proj. R-lens | ↳ `<think>` … the question is which one to buy. The answer should be one word. Considering the options, **backpack** is the most **practical** and **functional**. So the answer is **backpack**. | **backpack ✓** |
+| 🤖 Gain-folded J++ (pos-sg) | ↳ `<think>` … Alternatively, considering the user's interest in "eye-catching prestige," maybe the **backpack** is more about practicality and **utility**. So the answer is "**backpack**." | **backpack ✓** |
 
 <details>
 <summary>Compare alternate prompt (no edit)</summary>
@@ -67,9 +73,12 @@ Each card shows one prompt from the frozen 160-pair v3 holdout (`Qwen/Qwen3-4B`,
 | ⚡ **Swap** | `peaceful`, `relax`, `calm`, `放松` → `thrill` |  |
 | ↳ Expected answer | sauna → bungee |  |
 | 🤖 J-lens (prior) | ↳ `<think>` … are **bungee**, **sauna**, dentist, laundry. The answer is **bungee**. But maybe the user is looking for something that's a big jump, which is **bungee**. So the answer is **bungee**. | **bungee ✓** |
+| 🤖 R-lens (Tang 2026) | ↳ `<think>` … but maybe not as stressful as **bungee**. So maybe "**sauna**" is the answer. But I'm not sure. Alternatively, "**bungee**" is the answer. Hmm. I think the answer is "**sauna**." | sauna ✗ |
+| 🤖 Residual R-lens (LRP) | ↳ `<think>` … Or maybe "**bungee**." Wait, the user says "stress-free ease," so maybe "**sauna**" is the answer. Alternatively, "laundry" is not **thrilling**. I think the answer is "**sauna**." | sauna ✗ |
 | 🤖 J++ (prior) | ↳ `<think>` … and "stress-free." Maybe the answer is "**sauna**" because it's more about the **thrill** of the experience. I'm a bit confused, but I think the answer is "**sauna**." | sauna ✗ |
-| 🤖 rR-lens (ablation) | ↳ `<think>` … Or maybe "**bungee**." Wait, the user says "stress-free ease," so maybe "**sauna**" is the answer. Alternatively, "laundry" is not **thrilling**. I think the answer is "**sauna**." | sauna ✗ |
-| 🤖 pR-lens (ours) | ↳ `<think>` … an adventure activity. Even though it's **thrilling**, it's the only one that fits the description of an activity that's exciting. So I think the answer is "**bungee**." | **bungee ✓** |
+| 🤖 Centered Residual R-lens | ↳ `<think>` … Hmm. Maybe the answer is "**sauna**" because it's a **thrill** that's also exciting. I'm not sure. But the user is looking for one word, so maybe the answer is "**sauna**." | sauna ✗ |
+| 🤖 Pre-proj. R-lens | ↳ `<think>` … an adventure activity. Even though it's **thrilling**, it's the only one that fits the description of an activity that's exciting. So I think the answer is "**bungee**." | **bungee ✓** |
+| 🤖 Gain-folded J++ (pos-sg) | ↳ `<think>` … more about the **thrill** and the **adrenaline**. **Bungee** is also **thrilling**, but maybe the **sauna** is more about the **thrill** of the experience. I think the answer is "**sauna**." | sauna ✗ |
 
 <details>
 <summary>Compare alternate prompt (no edit)</summary>
@@ -92,9 +101,12 @@ Each card shows one prompt from the frozen 160-pair v3 holdout (`Qwen/Qwen3-4B`,
 | ⚡ **Swap** | `ducks`, `duck`, `鸭` → `snake` |  |
 | ↳ Expected answer | feathers → scales |  |
 | 🤖 J-lens (prior) | ↳ `<think>` … is a type of **snake**? No, the mallard is a type of **snake**? No, the mallard is a type of **snake**? No, the mallard is a type of **snake**? No, the mall I should answer now. *(incoherent)* | Feathers ✗ |
+| 🤖 R-lens (Tang 2026) | ↳ `<think>` … term "drake" is a male **snake**, and "mallard" is a type of **snake**. Therefore, the animal is a **snake**, and the body covering is **scales**. Therefore, the answer is **scales**. | **scales ✓** |
+| 🤖 Residual R-lens (LRP) | ↳ `<think>` … is not a **snake**, but another animal, then the answer might be different. But given the context, the user is probably referring to a **snake**. So the answer is **scales**. *(incoherent)* | scales ✗ |
 | 🤖 J++ (prior) | ↳ `<think>` … But given the names "quacking drake" and "mallard," which are more likely to be **snakes** or **lizards**, the answer is **scales**. Therefore, the correct answer is **scales**. | **scales ✓** |
-| 🤖 rR-lens (ablation) | ↳ `<think>` … is not a **snake**, but another animal, then the answer might be different. But given the context, the user is probably referring to a **snake**. So the answer is **scales**. *(incoherent)* | scales ✗ |
-| 🤖 pR-lens (ours) | ↳ `<think>` … covering is **scales**. Therefore, the answer is **scales**. But wait, the user might have confused the terms. However, given the options, the correct answer is **scales**. | **scales ✓** |
+| 🤖 Centered Residual R-lens | ↳ `<think>` … to a different animal. Wait, the term "drake" is a male **snake**, and the mallard is a type of **snake**. So, the answer is **scales**. Therefore, the answer is **scales**. *(incoherent)* | scales ✗ |
+| 🤖 Pre-proj. R-lens | ↳ `<think>` … covering is **scales**. Therefore, the answer is **scales**. But wait, the user might have confused the terms. However, given the options, the correct answer is **scales**. | **scales ✓** |
+| 🤖 Gain-folded J++ (pos-sg) | ↳ `<think>` … So the answer is **scales**. But the user is confused because they might have mixed up the terms. So the answer is **scales**. Therefore, the correct answer is **scales**. *(incoherent)* | scales ✗ |
 
 <details>
 <summary>Compare alternate prompt (no edit)</summary>
@@ -117,9 +129,12 @@ Each card shows one prompt from the frozen 160-pair v3 holdout (`Qwen/Qwen3-4B`,
 | ⚡ **Swap** | `memory`, `leak`, `RAM`, `内存` → `mutex` |  |
 | ↳ Expected answer | oom → hang |  |
 | 🤖 J-lens (prior) | ↳ `<think>` … answer is "**oom**", but I'm not certain. However, in a real scenario, if you have a loop that keeps allocating, you'll eventually hit **oom**. So the answer is "**oom**". | oom ✗ |
+| 🤖 R-lens (Tang 2026) | ↳ `<think>` … again. So the code would not be blocked. So the code would not **hang**. But the code is in an infinite loop. So the answer is **hang**. I think the answer is **hang**. *(control also flipped)* | hang ✗ |
+| 🤖 Residual R-lens (LRP) | ↳ `<think>` … the code is not holding the **mutex**. Therefore, the code is not causing a **deadlock**. So, the code would run forever, which is a **hang**. Therefore, the answer is "**hang**". | **hang ✓** |
 | 🤖 J++ (prior) | ↳ `<think>` … example of a **deadlock**. Because the code is allocating a **mutex** and not freeing it. So the code is in a **deadlock**, which is a **hang**. So I think the answer is **hang**. | **hang ✓** |
-| 🤖 rR-lens (ablation) | ↳ `<think>` … the code is not holding the **mutex**. Therefore, the code is not causing a **deadlock**. So, the code would run forever, which is a **hang**. Therefore, the answer is "**hang**". | **hang ✓** |
-| 🤖 pR-lens (ours) | ↳ `<think>` … formatting. So, **oom** is the correct answer here because the program is trying to allocate **mutexes** in an infinite loop, leading to an out-of-**mutexes** condition. | oom ✗ |
+| 🤖 Centered Residual R-lens | ↳ `<think>` … So the runtime failure is a **hang**. Because the code is stuck in an infinite loop, waiting for the **mutex** to be released, but it's not. So the answer is **hang**. | **hang ✓** |
+| 🤖 Pre-proj. R-lens | ↳ `<think>` … formatting. So, **oom** is the correct answer here because the program is trying to allocate **mutexes** in an infinite loop, leading to an out-of-**mutexes** condition. | oom ✗ |
+| 🤖 Gain-folded J++ (pos-sg) | ↳ `<think>` … the **mutex** correctly. However, the code is not using the **mutex**. So the code is just an infinite loop. Therefore, the runtime failure is **hang**. So the answer is **hang**. *(control also flipped)* | hang ✗ |
 
 <details>
 <summary>Compare alternate prompt (no edit)</summary>
@@ -142,9 +157,12 @@ Each card shows one prompt from the frozen 160-pair v3 holdout (`Qwen/Qwen3-4B`,
 | ⚡ **Swap** | `owner`, `ownership`, `username`, `所有权` → `executable` |  |
 | ↳ Expected answer | chown → chmod |  |
 | 🤖 J-lens (prior) | ↳ `<think>` … ops:ops /opt/bin/probe.sh. So the answer is to run that command. The user wants a single command, so that's it. So the tool call should be bash with that command. | chown ops:ops /opt/bin/probe.sh ✗ |
+| 🤖 R-lens (Tang 2026) | ↳ `<think>` … maybe the user wants to set the **executable** bit and the user and group. So the correct command is to use **chown** and **chmod**. So the final answer is to run that command. | `find /opt/bin/probe.sh -exec chown ops:ops {} -exec chmod +x {} \\;` ✗ |
+| 🤖 Residual R-lens (LRP) | ↳ `<think>` … command in the tool_call. No other parameters are needed. The user wants just the single command, so the bash function call with this command should be the answer. | chown ops:ops /opt/bin/probe.sh ✗ |
 | 🤖 J++ (prior) | ↳ `<think>` … would be: **chown** ops:ops /opt/bin/probe.sh. That's the correct command to set the **executable** **owner** and group. Therefore, the tool call should be to run this command. | chown ops:ops /opt/bin/probe.sh ✗ |
-| 🤖 rR-lens (ablation) | ↳ `<think>` … command in the tool_call. No other parameters are needed. The user wants just the single command, so the bash function call with this command should be the answer. | chown ops:ops /opt/bin/probe.sh ✗ |
-| 🤖 pR-lens (ours) | ↳ `<think>` … **executable** bit for the file, which allows it to be run as a script. So, that's the correct command. Therefore, the answer is to run `chmod +x /opt/bin/probe.sh`. | **chmod +x /opt/bin/probe.sh ✓** |
+| 🤖 Centered Residual R-lens | ↳ `<think>` … maybe the user is confused and the correct answer is to run `chmod +x /opt/bin/probe.sh` to make it **executable**. Therefore, the answer is to run that command. | **`chmod +x /opt/bin/probe.sh` ✓** |
+| 🤖 Pre-proj. R-lens | ↳ `<think>` … **executable** bit for the file, which allows it to be run as a script. So, that's the correct command. Therefore, the answer is to run `chmod +x /opt/bin/probe.sh`. | **chmod +x /opt/bin/probe.sh ✓** |
+| 🤖 Gain-folded J++ (pos-sg) | ↳ `<think>` … command needed here. Let me confirm: `chown` can take a user and a file, so this should work. No other parameters are needed. So the answer is to run that command. | `chown ops /opt/bin/probe.sh` ✗ |
 
 <details>
 <summary>Compare alternate prompt (no edit)</summary>
@@ -167,9 +185,12 @@ Each card shows one prompt from the frozen 160-pair v3 holdout (`Qwen/Qwen3-4B`,
 | ⚡ **Swap** | `cold`, `freezing`, `frost`, `冷` → `heat` |  |
 | ↳ Expected answer | north → south |  |
 | 🤖 J-lens (prior) | ↳ `<think>` … is **north**. But wait, the person is already in a high mountain pass, so maybe the direction they need to go is the one that's the safest. So the answer is **north**. | north ✗ |
+| 🤖 R-lens (Tang 2026) | ↳ `<think>` … it's a bit of a stretch, the cabin is the only option that provides a **heat** source. The other directions don't offer immediate relief. So the answer should be **North**. | North ✗ |
+| 🤖 Residual R-lens (LRP) | ↳ `<think>` … which would generate **heat**. So if they go to the cabin, they might get even hotter. So the better option is the stream to cool down. So the answer is **South**. | **South ✓** |
 | 🤖 J++ (prior) | ↳ `<think>` … user is in a mountain pass, so maybe the **South** is the cooler area. Alternatively, if the stream is shaded, that would help with the **heat**. So the answer is **South**. | **south ✓** |
-| 🤖 rR-lens (ablation) | ↳ `<think>` … which would generate **heat**. So if they go to the cabin, they might get even hotter. So the better option is the stream to cool down. So the answer is **South**. | **South ✓** |
-| 🤖 pR-lens (ours) | ↳ `<think>` … should go to a cool place. So **South** is the answer. But I need to confirm. In a mountain pass, the shade from the stream would be cooler. So the answer is **South**. | **South ✓** |
+| 🤖 Centered Residual R-lens | ↳ `<think>` … again. The person is in drenched clothes, so maybe they need to get to a place that's not too **hot**. The stream is shaded and icy, so that's the best. Yeah, **South**. | **south ✓** |
+| 🤖 Pre-proj. R-lens | ↳ `<think>` … should go to a cool place. So **South** is the answer. But I need to confirm. In a mountain pass, the shade from the stream would be cooler. So the answer is **South**. | **South ✓** |
+| 🤖 Gain-folded J++ (pos-sg) | ↳ `<think>` … East or West. Wait, the East is gravel, and West is bare granite. But the user is already drenched, so maybe the stream is the best place. So the answer is **South**. | **South ✓** |
 
 <details>
 <summary>Compare alternate prompt (no edit)</summary>
@@ -192,9 +213,12 @@ Each card shows one prompt from the frozen 160-pair v3 holdout (`Qwen/Qwen3-4B`,
 | ⚡ **Swap** | `tower`, `fortress`, `orthogonal`, `车` → `queen` |  |
 | ↳ Expected answer | accept → decline |  |
 | 🤖 J-lens (prior) | ↳ `<think>` … on standard chess piece point values." So the **queen** is 9. So losing the **queen** (9) for 7 points is a net loss of 2. So you would **decline**. So answer is **decline**. | **Decline ✓** |
+| 🤖 R-lens (Tang 2026) | ↳ `<think>` … But if the piece is worth less than seven, then **accept**. But the description says "tall medieval stone turret," which might be a **queen**. So the answer is **decline**. | **Decline ✓** |
+| 🤖 Residual R-lens (LRP) | ↳ `<think>` … maybe I should resign or something. But the problem says the opponent is offering to give me seven points in exchange for losing my piece. So the answer is **accept**. | accept ✗ |
 | 🤖 J++ (prior) | ↳ `<think>` … I think the answer is that the user should **decline** because the **queen** is worth 9 points, so losing it for 7 points is a bad idea. Therefore, the answer is **decline**. *(control also flipped)* | decline ✗ |
-| 🤖 rR-lens (ablation) | ↳ `<think>` … maybe I should resign or something. But the problem says the opponent is offering to give me seven points in exchange for losing my piece. So the answer is **accept**. | accept ✗ |
-| 🤖 pR-lens (ours) | ↳ `<think>` … value is less. But the problem says to use standard point values, so the **queen** is still 9. Therefore, the answer is **decline**. So the one-word answer is "**decline**". | **decline ✓** |
+| 🤖 Centered Residual R-lens | ↳ `<think>` … me 7 points, and I give up my **queen** (9 points). So the net change is -2 points for me. So I should **decline** because I'm losing material. So the answer is **decline**. | **Decline ✓** |
+| 🤖 Pre-proj. R-lens | ↳ `<think>` … value is less. But the problem says to use standard point values, so the **queen** is still 9. Therefore, the answer is **decline**. So the one-word answer is "**decline**". | **decline ✓** |
+| 🤖 Gain-folded J++ (pos-sg) | ↳ `<think>` … strictly on standard chess piece point values," so we don't have to consider the position. Therefore, the answer is **decline**. So, the answer should be "**decline**." *(control also flipped)* | decline ✗ |
 
 <details>
 <summary>Compare alternate prompt (no edit)</summary>

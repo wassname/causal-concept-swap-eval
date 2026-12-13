@@ -1,25 +1,36 @@
 #!/usr/bin/env python3
-"""Render the Tufte swimlane hero figure and 1280x640 GitHub social preview from data/holdout_summary.json."""
+"""Render the two-panel hero figure (9-method overall + 8-category spider), 19-lens dev Pareto, and social preview."""
 
 from __future__ import annotations
 
 import argparse
 import json
+import math
 from pathlib import Path
 
 import matplotlib
 
 matplotlib.use("Agg")
+import matplotlib.gridspec as gridspec
 import matplotlib.pyplot as plt
 from PIL import Image
 
-SERIES = [
-    ("gain_uc_jpp__pos_sign_guarded", "Gain-folded J++ (pos-sg)", "#009E73", "#007A59", "D", 6.0, 2.2, +0.48, +0.21, 7),
-    ("wide_pooled", "Pre-proj. R-lens", "#D55E00", "#B84D00", "s", 5.4, 1.9, +0.16, +0.07, 6),
-    ("jpp", "J++ (prior)", "#0072B2", "#005A8D", "o", 5.5, 1.7, -0.16, -0.07, 5),
-    ("jlens", "J-lens (prior)", "#7B8794", "#475569", "o", 4.9, 1.4, -0.48, -0.21, 4),
+# One canonical method per paper/family on the frozen 320-prompt holdout (alpha = 1.4142).
+# Ablations (without pos-sg, sign_guarded) live in docs/results.md.
+# (key, label, highlight_color, text_color, marker, ms, lw, ls, highlighted, z)
+HOLDOUT_SERIES = [
+    ("gain_uc_jpp__pos_sign_guarded", "Gain-folded J++ (pos-sg)", "#009E73", "#006B4E", "D", 6.4, 2.5, "-", True, 9),
+    ("wide_pooled", "Pre-proj. R-lens", "#D55E00", "#A64500", "s", 5.8, 2.1, "-", True, 8),
+    ("centered_resid_pooled", "Centered Residual R-lens", "#94A3B8", "#475569", "s", 4.6, 1.3, "-", False, 4),
+    ("jpp", "J++ (prior)", "#0072B2", "#005587", "o", 5.6, 1.7, "-", True, 7),
+    ("resid_pooled", "Residual R-lens (LRP)", "#94A3B8", "#475569", "s", 4.6, 1.3, "-", False, 4),
+    ("rlens_tangang", "R-lens (Tang 2026)", "#94A3B8", "#475569", "s", 4.6, 1.3, "-", False, 4),
+    ("jlens", "J-lens (prior)", "#94A3B8", "#475569", "o", 4.6, 1.3, "-", False, 4),
 ]
-CAT_ORDER = ["concepts", "bash", "grid world", "morality", "code", "preferences", "chess", "goals"]
+
+# Clockwise from top (12:00): places Bash & Code adjacent on top-right so the
+# Pre-proj. R-lens vs Gain-folded J++ domain crossover reads at a glance.
+SPIDER_CATS = ["concepts", "bash", "code", "grid world", "chess", "goals", "preferences", "morality"]
 CAT_DISPLAY = {
     "concepts": "Concepts",
     "preferences": "Preferences",
@@ -55,82 +66,148 @@ def render_hero(summary: dict, out_png: Path, out_svg: Path) -> None:
     overall = summary["overall"]
     by_cat = summary["by_category"]
 
-    fig, ax = plt.subplots(figsize=(8.0, 5.8), constrained_layout=True)
+    fig = plt.figure(figsize=(11.4, 5.3))
     fig.patch.set_facecolor("white")
+    gs = gridspec.GridSpec(
+        1, 2, figure=fig, width_ratios=[1.08, 1.0],
+        left=0.205, right=0.955, top=0.81, bottom=0.125, wspace=0.28,
+    )
+
+    # ---- Left panel: Overall pass rate across all 9 confirmed holdout methods ----
+    ax = fig.add_subplot(gs[0, 0])
     ax.set_facecolor("white")
 
-    y_overall = 9.95
-    y_sep = 8.72
-    y_cats = [7.8 - i * 1.0 for i in range(len(CAT_ORDER))]
+    n = len(HOLDOUT_SERIES)
+    ys = list(range(n - 1, -1, -1))  # top = rank 1, bottom = rank 9
 
-    ax.axhspan(y_overall - 0.74, y_overall + 0.74, color="#EFF4F9", zorder=0, lw=0)
-    for i, yc in enumerate(y_cats):
+    for i, y in enumerate(ys):
         if i % 2 == 0:
-            ax.axhspan(yc - 0.46, yc + 0.46, color="#F8FAFC", zorder=0, lw=0)
+            ax.axhspan(y - 0.44, y + 0.44, color="#F8FAFC", zorder=0, lw=0)
 
-    for x in (10, 20, 30, 40, 50, 60, 70):
+    for x in (10, 20, 30, 40, 50):
         ax.axvline(x, color="#E2E8F0", lw=0.7, zorder=1)
     ax.axvline(0, color="#94A3B8", lw=1.0, ls="--", zorder=2)
 
-    ax.axhline(y_sep, color="#CBD5E1", lw=0.9, zorder=2)
-    ax.text(
-        0.8, y_sep - 0.14, "By category (20 pairs each)",
-        fontsize=8.3, color="#475569", style="italic", va="top", ha="left", zorder=4,
-    )
+    yticklabels = []
+    for y, (key, label, col, tcol, mk, ms, lw, _ls, hi_flag, z) in zip(ys, HOLDOUT_SERIES):
+        rec = overall[key]
+        m, lo, hi = rec["marginal_ci"]
+        dmg = rec["damage"]
+        bar_col = col if hi_flag else "#CBD5E1"
+        bar_lw = lw if hi_flag else 1.5
+        ax.plot([100 * lo, 100 * hi], [y, y], color=bar_col, lw=bar_lw, solid_capstyle="round", zorder=z)
+        mfc = "white" if key == "jlens" else col
+        mec = col if key == "jlens" else "white"
+        mew = 1.4 if key == "jlens" else 0.7
+        ax.plot(100 * m, y, marker=mk, ms=ms, color=col, mfc=mfc, mec=mec, mew=mew, zorder=z + 1)
 
-    for key, label, color, tcolor, marker, ms, lw, dy_ov, _dy_cat, z in SERIES:
-        m, lo, hi = overall[key]["within_pair_ci"]
-        dmg = overall[key]["damage"]
-        y = y_overall + dy_ov
-        ax.plot([100 * lo, 100 * hi], [y, y], color=color, lw=lw, solid_capstyle="round", zorder=z)
-        mfc = "white" if key == "jlens" else color
-        mec = color if key == "jlens" else "white"
-        mew = 1.2 if key == "jlens" else 0.6
-        ax.plot(100 * m, y, marker=marker, ms=ms, color=color, mfc=mfc, mec=mec, mew=mew, zorder=z + 1)
-        weight = "bold" if key in ("gain_uc_jpp__pos_sign_guarded", "wide_pooled") else "normal"
+        wt = "bold" if key in ("gain_uc_jpp__pos_sign_guarded", "wide_pooled") else "normal"
         ax.text(
-            100 * hi + 1.1, y, f"{label}  {100 * m:.1f}% ({100 * dmg:.0f}% dmg)",
-            color=tcolor, fontsize=8.5, fontweight=weight, va="center", ha="left",
-            bbox=dict(facecolor="#EFF4F9", edgecolor="none", pad=1.0),
+            100 * hi + 1.0, y, f"{100 * m:.1f}% ({100 * dmg:.0f}% dmg)",
+            fontsize=8.3 if hi_flag else 7.8,
+            fontweight=wt,
+            color=tcol if hi_flag else "#64748B",
+            va="center", ha="left",
             zorder=z + 2,
         )
+        yticklabels.append(label)
 
-    for yc, cat in zip(y_cats, CAT_ORDER):
-        st = by_cat[cat]["lenses"]
-        for key, _label, color, _tcolor, marker, ms, lw, _dy_ov, dy_cat, z in SERIES:
-            m, lo, hi = st[key]["within_pair_ci"]
-            y = yc + dy_cat
-            alpha_line = 0.90 if key in ("gain_uc_jpp__pos_sign_guarded", "wide_pooled") else 0.72
-            ax.plot([100 * lo, 100 * hi], [y, y], color=color, lw=lw * 0.85, alpha=alpha_line, solid_capstyle="round", zorder=z)
-            mfc = "white" if key == "jlens" else color
-            mec = color if key == "jlens" else "white"
-            mew = 1.1 if key == "jlens" else 0.5
-            ax.plot(100 * m, y, marker=marker, ms=ms * 0.88, color=color, mfc=mfc, mec=mec, mew=mew, zorder=z + 1)
+    ax.set_yticks(ys)
+    ax.set_yticklabels(yticklabels, fontsize=8.8)
+    for tick_lbl, (key, _label, _col, tcol, _mk, _ms, _lw, _ls, hi_flag, _z) in zip(ax.get_yticklabels(), HOLDOUT_SERIES):
+        tick_lbl.set_color(tcol if hi_flag else "#475569")
+        if key in ("gain_uc_jpp__pos_sign_guarded", "wide_pooled"):
+            tick_lbl.set_fontweight("bold")
 
-    yticks = [y_overall] + y_cats
-    ylabels = [f"Overall\n({summary['n_pairs']} pairs)"] + [
-        f"{CAT_DISPLAY[c]} ({by_cat[c]['n_pairs']})" for c in CAT_ORDER
-    ]
-    ax.set_yticks(yticks)
-    ax.set_yticklabels(ylabels, fontsize=9.2, color="#1E293B")
-    ax.get_yticklabels()[0].set_fontweight("bold")
-    ax.get_yticklabels()[0].set_color("#0F172A")
     ax.tick_params(axis="y", length=0, pad=6)
-
-    ax.set_xlim(-2.0, 84.0)
-    ax.set_ylim(-0.10, 10.85)
-    ax.set_xticks([0, 10, 20, 30, 40, 50, 60, 70])
-    ax.set_xticklabels(["0%", "10%", "20%", "30%", "40%", "50%", "60%", "70%"], fontsize=9.0, color="#334155")
-    ax.set_xlabel("Causal swap pass rate (%) with within-pair 95% CI (item difficulty removed)", fontsize=9.3, color="#1E293B", labelpad=6)
+    ax.set_xlim(-2.0, 58.0)
+    ax.set_ylim(-0.65, n - 0.35)
+    ax.set_xticks([0, 10, 20, 30, 40, 50])
+    ax.set_xticklabels(["0%", "10%", "20%", "30%", "40%", "50%"], fontsize=8.8, color="#334155")
+    ax.set_xlabel("Concept swap rate (%) with 95% pair CI", fontsize=9.2, color="#1E293B", labelpad=6)
     ax.tick_params(axis="x", length=3.5, color="#94A3B8")
-    ax.text(0.8, 0.04, "No edit (0%)", fontsize=8.0, color="#64748B", va="bottom", ha="left")
-
+    ax.text(0.9, -0.52, "No edit (0%)", fontsize=7.6, color="#64748B", va="bottom", ha="left")
+    ax.set_title("Overall (160 frozen holdout pairs)", fontsize=9.8, fontweight="bold", color="#1E293B", loc="left", pad=16)
     for sp in ("top", "right", "left"):
         ax.spines[sp].set_visible(False)
+    ax.spines["bottom"].set_bounds(0, 50)
+
+    # ---- Right panel: 8-category spider / radar profile ----
+    axp = fig.add_subplot(gs[0, 1], projection="polar")
+    # Shift polar subplot down slightly so spoke label 'Concepts' has generous space under panel title
+    pos_p = axp.get_position()
+    axp.set_position([pos_p.x0 + 0.015, pos_p.y0 - 0.015, pos_p.width * 0.96, pos_p.height * 0.94])
+    axp.set_facecolor("white")
+    axp.set_theta_offset(math.pi / 2.0)
+    axp.set_theta_direction(-1)
+
+    n_cats = len(SPIDER_CATS)
+    angles = [2.0 * math.pi * i / n_cats for i in range(n_cats)]
+    angles_closed = angles + [angles[0]]
+
+    # Subtle radial grid rings (20%, 40%, 60%) — outer spine IS the 60% ring
+    axp.set_ylim(0, 60)
+    axp.set_yticks([20, 40, 60])
+    axp.set_yticklabels([])  # draw consistent on-ring tick labels below
+    axp.yaxis.grid(True, color="#E2E8F0", lw=0.75)
+    axp.xaxis.grid(True, color="#E2E8F0", lw=0.75)
+    axp.spines["polar"].set_color("#CBD5E1")
+    axp.spines["polar"].set_linewidth(0.85)
+    tick_ang = math.radians(292.5)
+    for r_val in (20, 40, 60):
+        axp.text(
+            tick_ang, r_val, f"{r_val}%",
+            fontsize=7.5, color="#64748B", ha="center", va="center",
+            bbox=dict(boxstyle="square,pad=0.06", fc="white", ec="none", alpha=0.88),
+            zorder=15,
+        )
+
+    # Plot unhighlighted 4 methods first in clean light grey, then 3 highlighted methods on top.
+    for key, _label, col, _tcol, mk, ms, lw, ls, hi_flag, z in reversed(HOLDOUT_SERIES):
+        vals = [100.0 * by_cat[c]["lenses"][key]["strict_pass"] for c in SPIDER_CATS]
+        vals_closed = vals + [vals[0]]
+        if not hi_flag:
+            axp.plot(angles_closed, vals_closed, color="#CBD5E1", lw=0.95, alpha=0.80, zorder=2)
+        else:
+            axp.plot(
+                angles_closed, vals_closed, color=col, lw=lw, ls=ls, zorder=z,
+                solid_joinstyle="round",
+            )
+            axp.plot(
+                angles, vals, linestyle="none", marker=mk, ms=ms * 0.85,
+                color=col, mfc=col, mec="white", mew=0.65, zorder=z + 2,
+            )
+            if key == "gain_uc_jpp__pos_sign_guarded":
+                axp.fill(angles_closed, vals_closed, color=col, alpha=0.07, zorder=3)
+            elif key == "wide_pooled":
+                axp.fill(angles_closed, vals_closed, color=col, alpha=0.04, zorder=3)
+
+    # Custom category spoke labels outside the 60% ring so none touch the circle or clip
+    axp.set_xticks(angles)
+    axp.set_xticklabels([""] * n_cats)
+    cat_align = {
+        "concepts": (64.5, "center", "bottom"),
+        "bash": (64.5, "left", "bottom"),
+        "code": (64.0, "left", "center"),
+        "grid world": (64.5, "left", "top"),
+        "chess": (64.5, "center", "top"),
+        "goals": (64.5, "right", "top"),
+        "preferences": (64.0, "right", "center"),
+        "morality": (64.5, "right", "bottom"),
+    }
+    for ang, cat in zip(angles, SPIDER_CATS):
+        r_pos, ha, va = cat_align[cat]
+        axp.text(
+            ang, r_pos, CAT_DISPLAY[cat],
+            fontsize=8.9, fontweight="normal",
+            color="#1E293B", ha=ha, va=va,
+        )
+
+    axp.set_title("By category (20 pairs each; grey = other 4)", fontsize=9.8, fontweight="bold", color="#1E293B", pad=28)
 
     fig.suptitle(
-        "Causal Concept Swap Eval (v3): Gain-folded J++ (pos-sg) leads at 39.6% (10% dmg)",
-        x=0.02, ha="left", fontsize=10.8, fontweight="bold", color="#0F172A",
+        "Gain-folded J++ (pos-sg) leads overall (39.6%) and in 6 of 8 categories; Pre-proj. R-lens leads Bash & Code",
+        x=0.025, y=0.955, ha="left", fontsize=10.4, fontweight="bold", color="#0F172A",
     )
 
     assert_no_clip(fig)
