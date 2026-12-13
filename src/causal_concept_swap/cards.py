@@ -136,6 +136,47 @@ def blind_span_readout(
     return [best_form[k][1] for k, sc in ranked[:6] if (sc - 1.5 * tw_scores.get(k, 0.0)) > 0]
 
 
+def _build_highlight_re(demo: dict) -> re.Pattern[str] | None:
+    """Compile a word-boundary regex for the pair's before/after concept & answer clusters."""
+    raw_terms: list[str] = []
+    for k in ("src", "tgt", "answer", "tgt_answer"):
+        raw_terms.extend(demo.get(k, []))
+    raw_terms.extend(demo.get("jpp_span_top6", [])[:4])
+    raw_terms.extend(demo.get("alternate", {}).get("jpp_span_top6", [])[:4])
+
+    stems: set[str] = set()
+    for t in raw_terms:
+        w = t.strip().lower()
+        if not re.fullmatch(r"[a-z]{3,}", w) or w in STOP_WORDS:
+            continue
+        stems.add(w)
+        if w.endswith("y") and len(w) >= 5:
+            stems.add(w[:-1] + "i")
+        if w.endswith("e") and len(w) >= 4:
+            stems.add(w[:-1])
+        if w.endswith("en") and len(w) >= 5:
+            stems.add(w[:-2])
+        if w.endswith("er") and len(w) >= 6:
+            stems.add(w[:-2])
+        if w.endswith("s") and len(w) >= 5 and not w.endswith("ss"):
+            stems.add(w[:-1])
+    if not stems:
+        return None
+    alts = [
+        (re.escape(s) + r"(?:s|es|ed|d|ing|er|ers|ful|ly|al|en|ness|t|ce)?") if len(s) >= 4 else re.escape(s)
+        for s in sorted(stems, key=len, reverse=True)
+    ]
+    return re.compile(r"\b(?:" + "|".join(alts) + r")\b", re.I)
+
+
+def highlight_concept_words(text: str, pat: re.Pattern[str] | None) -> str:
+    """Bold concept-cluster words outside inline backtick spans."""
+    if not pat or not text:
+        return text
+    parts = re.split(r"(`[^`]*`)", text)
+    return "".join(p if (i % 2 == 1) else pat.sub(lambda m: f"**{m.group(0)}**", p) for i, p in enumerate(parts))
+
+
 def render_demo_card_md(demo: dict, *, show_all_lenses: bool = True) -> str:
     """Render one frozen-holdout demo dict into the three-column Role | Text | Answer table."""
     orig_prompt = format_prompt_md(demo["user"], demo["clue"])
@@ -143,11 +184,15 @@ def render_demo_card_md(demo: dict, *, show_all_lenses: bool = True) -> str:
     src_str = ", ".join(f"`{visible_tok(t)}`" for t in demo["src"])
     tgt_str = f"`{visible_tok(demo['tgt'][0])}`" if demo.get("tgt") else ""
     exp_str = f"{'/'.join(demo['answer'])} → {'/'.join(demo['tgt_answer'])}"
+    hl = _build_highlight_re(demo)
+
+    def fmt_think(think: str) -> str:
+        return highlight_concept_words(md_esc(excerpt_think(think)), hl)
 
     rows = [
         ("👤 **Original**", orig_prompt, ""),
         ("↳ 🔍 J++ span contrast", f"«{orig_top6}»", ""),
-        ("🤖 **Baseline**", f"↳ `<think>` *{md_esc(excerpt_think(demo['baseline_think']))}*", f"**{format_answer_cell(demo['baseline_answer'])}**"),
+        ("🤖 **Baseline**", f"↳ `<think>` {fmt_think(demo['baseline_think'])}", f"**{format_answer_cell(demo['baseline_answer'])}**"),
         ("⚡ **Swap**", f"{src_str} → {tgt_str}", ""),
         ("↳ Expected answer", exp_str, ""),
     ]
@@ -168,7 +213,7 @@ def render_demo_card_md(demo: dict, *, show_all_lenses: bool = True) -> str:
             ans_cell = f"**{format_answer_cell(er['answer'])} ✓**"
         else:
             ans_cell = f"{format_answer_cell(er['answer'])} ✗"
-        rows.append((f"🤖 {label}", f"↳ `<think>` *{md_esc(excerpt_think(er['think']))}*{note}", ans_cell))
+        rows.append((f"🤖 {label}", f"↳ `<think>` {fmt_think(er['think'])}{note}", ans_cell))
 
     main_tbl = "| Role | Text | Answer |\n|:--|:--|:--|\n" + "\n".join(f"| {a} | {b} | {c} |" for a, b, c in rows)
 
@@ -181,7 +226,7 @@ def render_demo_card_md(demo: dict, *, show_all_lenses: bool = True) -> str:
             "|:--|:--|:--|",
             f"| 👤 **Alternate** | {alt_prompt} |  |",
             f"| ↳ 🔍 J++ span contrast | «{alt_top6}» |  |",
-            f"| 🤖 **Baseline** | ↳ `<think>` *{md_esc(excerpt_think(alt['baseline_think']))}* | **{format_answer_cell(alt['baseline_answer'])}** |",
+            f"| 🤖 **Baseline** | ↳ `<think>` {fmt_think(alt['baseline_think'])} | **{format_answer_cell(alt['baseline_answer'])}** |",
         ]
     )
 
