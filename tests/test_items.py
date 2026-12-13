@@ -42,18 +42,21 @@ def test_holdout_and_selectivity_zero_leakage():
 
 def test_dev_split_loads_and_no_prompt_leakage():
     dev, _ = expand_pairs(ROOT / "data/dev_pairs.json")
-    assert len(dev) == 130
+    assert len(dev) == 162
     for it in dev:
         assert not seen_tokens(it), f"Prompt leak in dev {it['name']}: {seen_tokens(it)}"
 
 
 def test_fitted_dev_split():
+    from collections import Counter
+
     holdout, _ = expand_pairs(ROOT / "data/holdout_pairs.json")
     holdout_ids = {it["pair"] for it in holdout}
 
     dev_fit, _ = expand_pairs(ROOT / "data/dev_discriminating_qwen3_4b.json")
-    assert len(dev_fit) == 62
-    assert len({it["category"] for it in dev_fit}) == 8
+    assert len(dev_fit) == 80
+    cat_counts = Counter(it["category"] for it in dev_fit)
+    assert len(cat_counts) == 8 and set(cat_counts.values()) == {10}
     for it in dev_fit:
         assert it["pair"] not in holdout_ids
         assert not seen_tokens(it)

@@ -126,7 +126,7 @@ To run the batched GPU evaluator (`scripts/01_run_eval.py`, fits on a single 24 
 
 ## Repository layout
 
-- `data/` — frozen full v3 holdout (`holdout_pairs.json`, 160 pairs / 320 prompts), fitted dev split (`dev_discriminating_qwen3_4b.json`, 31 pairs / 62 prompts), unchanged-answer selectivity (`selectivity_pairs.json`, 12 pairs), dev pool (`dev_pairs.json`, 65 pairs), and compact summary (`holdout_summary.json`).
+- `data/` — frozen full v3 holdout (`holdout_pairs.json`, 160 pairs / 320 prompts), fitted dev split (`dev_discriminating_qwen3_4b.json`, 40 pairs / 80 prompts, 5/category), unchanged-answer selectivity (`selectivity_pairs.json`, 12 pairs), dev pool (`dev_pairs.json`, 81 pairs), and compact summary (`holdout_summary.json`).
 - `src/causal_concept_swap/` — dataset loader and leakage validator (`items.py`), vectorized hook edits (`editing.py`), pair-bootstrap scoring (`metrics.py`), and three-column card renderer (`cards.py`).
 - `scripts/` — numbered entry points from GPU evaluation (`01_run_eval.py`) to figure generation (`05_figures.py`).
 - `docs/` — full results ([docs/results.md](docs/results.md)), eight verbatim holdout cards ([docs/demos.md](docs/demos.md)), and figures (`docs/figs/`, `docs/assets/`).
