@@ -236,17 +236,177 @@ def render_social_preview(summary: dict, out_png: Path) -> None:
     print(f"Saved {out_png} ({im.size[0]}x{im.size[1]} px, {out_png.stat().st_size // 1024} KB)")
 
 
+def render_dev_pareto(summary: dict, out_png: Path, out_svg: Path) -> None:
+    """Tufte Pareto chart of Pass vs Damage across all 19 dev-screened lenses."""
+    rows = summary.get("dev_19lenses")
+    if not rows:
+        return
+    by_lens = {r["lens"]: r for r in rows}
+
+    plt.rcParams.update(
+        {
+            "font.family": "sans-serif",
+            "font.sans-serif": ["DejaVu Sans", "Liberation Sans", "Arial"],
+            "axes.edgecolor": "#CBD5E1",
+            "axes.linewidth": 0.8,
+        }
+    )
+
+    fig, ax = plt.subplots(figsize=(7.8, 4.7), constrained_layout=True)
+    fig.patch.set_facecolor("white")
+    ax.set_facecolor("white")
+
+    # Subtle shaded "low-damage target zone" (<=20% damage)
+    ax.axvspan(0, 20, color="#F8FAFC", zorder=0, lw=0)
+    ax.axvline(20, color="#94A3B8", lw=1.0, ls="--", zorder=1)
+    ax.text(20.4, 48.0, "20% damage cap", fontsize=8.4, color="#475569", va="center", ha="left")
+
+    for y in (10, 20, 30, 40, 50):
+        ax.axhline(y, color="#E2E8F0", lw=0.7, zorder=1)
+    for x in (5, 10, 15, 25, 30):
+        ax.axvline(x, color="#EEF2F6", lw=0.6, zorder=1)
+
+    # 4 clean family colours (Tufte/Ware <=4 groups)
+    C_TOP = "#009E73"   # Frontier standouts
+    C_J = "#0072B2"     # J-lens / J++ family
+    C_R = "#D55E00"     # R-lens family
+    C_S = "#64748B"     # S-lens family
+
+    # Visual spec: (lens, short_label, color, marker, ms, dx_pt, dy_pt, ha, weight, show_label)
+    specs = [
+        ("gain_uc_jpp__pos_sign_guarded", "Gain-folded J++ (pos-sg)  50%", C_TOP, "D", 7.8, -10, 9, "right", "bold", True),
+        ("centered_jpp", "Centered J++  44%", C_TOP, "D", 7.4, -4, 15, "left", "bold", True),
+        ("rlens_tangang__pos_sign_guarded", "R-lens (pos-sg)  44%", C_TOP, "D", 7.2, -10, 2, "right", "bold", True),
+        ("wide_pooled", "Pre-proj. R-lens  39%", C_R, "s", 6.2, 9, 2, "left", "normal", True),
+        ("gain_uc_jpp", "Gain-folded J++", C_J, "o", 6.0, 9, -7, "left", "normal", True),
+        ("resid_pooled", "Residual R-lens", C_R, "s", 5.6, -12, 18, "right", "normal", True),
+        ("centered_rlens", "", "#CBD5E1", "s", 4.6, 0, 0, "left", "normal", False),
+        ("jpp", "J++  33%", C_J, "o", 6.0, 16, -16, "left", "normal", True),
+        ("rlens_tangang", "R-lens (Tang)", C_R, "s", 5.6, 12, -32, "left", "normal", True),
+        ("uc_jpp", "", "#CBD5E1", "o", 4.6, 0, 0, "left", "normal", False),
+        ("centered_resid_pooled", "", "#CBD5E1", "s", 4.6, 0, 0, "left", "normal", False),
+        ("centered_resid_pooled__pos_sign_guarded", "", "#CBD5E1", "s", 4.6, 0, 0, "left", "normal", False),
+        ("rlens_penult", "R-lens (RelP, α=1)", C_R, "s", 5.6, -9, -3, "right", "normal", True),
+        ("jlens", "J-lens  28%", C_J, "o", 5.6, -8, -8, "right", "normal", True),
+        ("j_fast", "J-fast", C_J, "o", 5.2, 8, 2, "left", "normal", True),
+        ("j_slow", "J-slow", C_J, "o", 5.2, 8, -4, "left", "normal", True),
+        ("slens_polar__pos_sign_guarded", "S-lens polar (pos-sg)", C_S, "^", 6.0, 9, 8, "left", "normal", True),
+        ("slens_polar", "S-lens polar  11%", C_S, "^", 6.0, 0, -14, "center", "normal", True),
+    ]
+
+    # Arrows highlighting the pos_sign_guarded jump on Gain-folded J++ and R-lens (Tang)
+    for src_k, dst_k in [
+        ("gain_uc_jpp", "gain_uc_jpp__pos_sign_guarded"),
+        ("rlens_tangang", "rlens_tangang__pos_sign_guarded"),
+    ]:
+        s, d = by_lens[src_k], by_lens[dst_k]
+        ax.annotate(
+            "",
+            xy=(100 * d["damage"], 100 * d["pass"]),
+            xytext=(100 * s["damage"], 100 * s["pass"]),
+            arrowprops=dict(arrowstyle="-|>,head_length=0.45,head_width=0.25", color="#94A3B8", lw=1.1, ls=":", shrinkA=5, shrinkB=6),
+            zorder=3,
+        )
+    ax.text(
+        11.2, 39.2, "+pos-sg", fontsize=7.5, color="#64748B", style="italic",
+        rotation=26, ha="center", va="center",
+        bbox=dict(boxstyle="square,pad=0.05", fc="#F8FAFC", ec="none", alpha=0.9),
+        zorder=4,
+    )
+
+    for lens, lbl, col, mk, ms, dx, dy, ha, wt, show in specs:
+        r = by_lens[lens]
+        x, y = 100 * r["damage"], 100 * r["pass"]
+        ax.plot(
+            x, y, marker=mk, ms=ms, color=col, mfc=col,
+            mec="white", mew=0.7, alpha=0.96 if show else 0.85,
+            zorder=6 if wt == "bold" else (5 if show else 3),
+        )
+        if show and lbl:
+            tcol = "#0F172A" if wt == "bold" else "#334155"
+            need_leader = abs(dy) >= 16 and lens != "centered_jpp"
+            ap = dict(arrowstyle="-", color="#94A3B8", lw=0.85, shrinkA=2, shrinkB=4) if need_leader else None
+            bg = "#F8FAFC" if x < 20.0 else "white"
+            ax.annotate(
+                lbl,
+                xy=(x, y),
+                xytext=(dx, dy),
+                textcoords="offset points",
+                fontsize=8.6 if wt == "bold" else 8.1,
+                fontweight=wt,
+                color=tcol,
+                ha=ha,
+                va="center",
+                arrowprops=ap,
+                bbox=dict(boxstyle="square,pad=0.04", fc=bg, ec="none", alpha=0.88),
+                zorder=8 if wt == "bold" else 7,
+            )
+
+    # Off-axis callout for raw unwhitened S-lens (0% pass, 76.2% damage), kept cleanly right of x=20%
+    sl = by_lens["slens"]
+    ax.annotate(
+        f"S-lens (raw, α=0.71): {100*sl['pass']:.0f}% pass, {100*sl['damage']:.0f}% dmg →",
+        xy=(33.6, 2.2),
+        xytext=(33.5, 2.2),
+        fontsize=7.9,
+        color="#64748B",
+        style="italic",
+        ha="right",
+        va="center",
+        bbox=dict(boxstyle="round,pad=0.2", fc="#F8FAFC", ec="#CBD5E1", lw=0.7),
+        zorder=7,
+    )
+
+    # Colour-matched inline family key at top-right (above data, no legend box)
+    for xk, sym, txt, col in [
+        (20.6, "◆", "Frontier", C_TOP),
+        (24.3, "●", "J-lens/J++", C_J),
+        (28.5, "■", "R-lens", C_R),
+        (31.4, "▲", "S-lens", C_S),
+    ]:
+        ax.text(xk, 53.8, sym, fontsize=9.0, color=col, ha="left", va="top")
+        ax.text(xk + 0.65, 53.7, txt, fontsize=8.0, color="#334155", ha="left", va="top")
+    ax.text(20.6, 50.8, "●  4 other mid-pack variants (see table)", fontsize=7.6, color="#94A3B8", ha="left", va="top")
+    ax.texts[0].set_position((20.4, 46.5))
+
+    ax.set_xlim(0, 34.0)
+    ax.set_ylim(-1.0, 56.0)
+    ax.set_xticks([0, 5, 10, 15, 20, 25, 30])
+    ax.set_xticklabels(["0%", "5%", "10%", "15%", "20%", "25%", "30%"], fontsize=8.8, color="#334155")
+    ax.set_yticks([0, 10, 20, 30, 40, 50])
+    ax.set_yticklabels(["0%", "10%", "20%", "30%", "40%", "50%"], fontsize=8.8, color="#334155")
+    ax.set_xlabel("Observed damage across all prompts (%)  ← lower is safer", fontsize=9.2, color="#1E293B", labelpad=5)
+    ax.set_ylabel("Strict pass (%)  ↑ higher is better", fontsize=9.2, color="#1E293B", labelpad=5)
+    ax.set_title(
+        "Gain-folded J++, Centered J++, and pos-sg R-lens lead the 19-lens frontier",
+        fontsize=11.0, fontweight="bold", color="#0F172A", loc="left", pad=8,
+    )
+    ax.spines["top"].set_visible(False)
+    ax.spines["right"].set_visible(False)
+    ax.tick_params(axis="both", length=3, color="#CBD5E1")
+
+    assert_no_clip(fig)
+    out_png.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(out_png, dpi=220)
+    fig.savefig(out_svg)
+    plt.close(fig)
+    print(f"Saved {out_png} and {out_svg}")
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--summary", default="data/holdout_summary.json")
     ap.add_argument("--hero-png", default="docs/figs/v3_eval_hero.png")
     ap.add_argument("--hero-svg", default="docs/figs/v3_eval_hero.svg")
+    ap.add_argument("--pareto-png", default="docs/figs/dev_19lenses_pareto.png")
+    ap.add_argument("--pareto-svg", default="docs/figs/dev_19lenses_pareto.svg")
     ap.add_argument("--social-png", default="docs/assets/social_preview.png")
     ap.add_argument("--regen-social", action="store_true", help="Overwrite docs/assets/social_preview.png")
     args = ap.parse_args()
 
     summary = json.loads(Path(args.summary).read_text())
     render_hero(summary, Path(args.hero_png), Path(args.hero_svg))
+    render_dev_pareto(summary, Path(args.pareto_png), Path(args.pareto_svg))
     if args.regen_social:
         render_social_preview(summary, Path(args.social_png))
 
