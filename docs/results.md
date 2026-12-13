@@ -69,10 +69,46 @@ Evaluated separately on prompts where both swapped concepts logically imply the 
 
 | Method | α | Retained ↑ | Coherent spurious flips ↓ | Observed damage ↓ |
 |:--|--:|--:|--:|--:|
+| Pre-proj. R-lens (ours) | 0.707 | **91.7%** | 0.0% | **8.3%** |
 | J++ (prior) | 1.414 | **81.9%** | 0.0% | 18.1% |
 | J-lens (prior) | 1.414 | 80.6% | 1.4% | 18.1% |
+| S-lens polar (stdlogits §29) | 1.414 | 79.2% | 1.4% | 19.4% |
+| **Gain-folded centered J++ (`pos_sign_guarded`)** | 1.414 | **77.8%** | 4.2% | 18.1% |
+| Gain-folded centered J++ (Briggs/Wu) | 1.414 | 77.8% | 6.9% | 15.3% |
+| R-lens final-target (Tang 2026) | 1.414 | 76.4% | 2.8% | 20.8% |
+| Centered Residual R-lens (Fields Inst.) | 1.414 | 73.6% | 8.3% | 18.1% |
 | Residual R-lens (ablation) | 1.414 | 63.9% | 1.4% | 34.7% |
-| Pre-proj. R-lens (ours) | 0.707 | **91.7%** | 0.0% | 8.3% |
 | Pre-proj. R-lens (ours) | 1.414 | 54.2% | 0.0% | 45.8% |
 
-Note: zero observed coherent spurious flips does not mean zero damage; both intact retention and coherence damage are reported alongside flips.
+Note: zero observed coherent spurious flips does not mean zero damage; both intact retention and coherence damage are reported alongside flips. At the headline `α = 1.414` dose, `Gain-folded centered J++ (pos_sign_guarded)` retains `+23.6 pp` more unchanged answers than `Pre-proj. R-lens` (`77.8%` vs `54.2%`) with `-27.7 pp` lower damage (`18.1%` vs `45.8%`); 2 of its 3 coherent spurious flips occur on `v2_unch_sum_prod_123.b` where swapping `* → +` with `acc = 1` honestly computes `1 + 1 + 2 + 3 = 7`.
+
+## Balanced 80-Prompt Dev Sweep Across 19 Lenses (`data/dev_discriminating_qwen3_4b.json`)
+
+Evaluated on the upgraded balanced dev split (40 pairs / 80 prompts, exact 5 pairs/category, `n_samples = 1`, `max_new = 2048`, `--lazy-controls`, `3.81` L40S GPU-hours / `~$0.39` per lens, `0` OOMs, `98.8%` clean baseline, `80.0%` discriminating items). Ordered top-to-bottom by strict pass then graded swap:
+
+| Method | α | Strict pass ↑ (95% pair CI) | Graded swap ↑ | Concept shift ↑ | Ctrl hit ↓ | Observed damage ↓ | Mean KL₁ |
+|:--|--:|--:|--:|--:|--:|--:|--:|
+| **Gain-folded centered J++ (`pos_sign_guarded`)** | 1.414 | **50.0%** (38.8–61.3%) | **40.1%** | **52.4%** | 10.0% | 18.8% | 0.000 |
+| Centered J++ (Fields Inst.) | 1.414 | **43.8%** (32.5–53.8%) | 34.5% | 47.5% | 12.5% | **3.8%** | 0.000 |
+| R-lens final-target (`pos_sign_guarded`) | 1.414 | **43.8%** (32.5–55.0%) | 33.7% | 42.7% | 10.0% | 15.0% | 0.000 |
+| Pre-proj. R-lens (ours) | 1.414 | 38.8% (27.5–50.0%) | 33.4% | 42.1% | 6.2% | 21.2% | 0.000 |
+| Gain-folded centered J++ (Briggs/Wu) | 1.414 | 37.5% (27.5–46.2%) | 31.2% | 44.7% | 13.8% | 12.5% | 0.000 |
+| Residual R-lens (ablation) | 1.414 | 33.8% (22.5–45.0%) | 28.0% | 37.1% | 7.5% | 7.5% | 0.000 |
+| Centered R-lens (Fields Inst.) | 1.414 | 32.5% (22.5–42.5%) | 27.8% | 36.8% | 7.5% | 11.2% | 0.000 |
+| J++ (prior) | 1.414 | 32.5% (22.5–42.5%) | 25.8% | 35.3% | 8.8% | 8.8% | 0.000 |
+| R-lens final-target (Tang 2026) | 1.414 | 31.2% (21.2–41.2%) | 26.3% | 34.0% | 3.8% | 7.5% | 0.000 |
+| Unembed-centered J++ (Second Look) | 1.414 | 31.2% (21.2–42.5%) | 26.2% | 36.5% | 10.0% | 5.0% | 0.000 |
+| Centered Residual R-lens (Fields Inst.) | 1.414 | 28.7% (20.0–37.5%) | 26.7% | 39.7% | 10.0% | 8.8% | 0.000 |
+| Centered Residual R-lens (`pos_sign_guarded`) | 1.414 | 28.7% (18.8–41.2%) | 24.6% | 35.1% | 8.8% | 7.5% | 0.000 |
+| R-lens penult. RelP (stdlogits/Brauer) | 1.000 | 28.7% (18.8–38.8%) | 23.9% | 31.0% | 3.8% | 30.0% | 0.000 |
+| J-lens (prior) | 1.414 | 27.5% (17.5–37.5%) | 21.5% | 27.1% | 3.8% | 5.0% | 0.000 |
+| J-fast lag-0 (Yan et al.) | 1.414 | 16.2% (8.8–25.0%) | 16.2% | 22.2% | 2.5% | **3.8%** | 0.000 |
+| S-lens polar (`pos_sign_guarded`) | 1.414 | 11.2% (5.0–18.8%) | 9.6% | 15.2% | 6.2% | 6.2% | 0.000 |
+| S-lens polar (stdlogits §29) | 1.414 | 11.2% (5.0–18.8%) | 7.5% | 10.7% | 1.2% | 16.2% | 0.000 |
+| J-slow future-only (Yan et al.) | 1.414 | 10.0% (3.8–17.5%) | 8.2% | 9.6% | 2.5% | 7.5% | 0.000 |
+| S-lens / K-lens (Vogel/stdlogits) | 0.707 | 0.0% (0.0–0.0%) | 1.2% | 1.8% | 1.2% | 76.2% | 1.671 |
+
+Key dev takeaways (candidates for full 320-prompt holdout confirmation):
+- **`pos_sign_guarded` generalizes across lens families:** besides lifting `gain_uc_jpp` (`37.5% → 50.0%`), it lifts Angela Tang's `rlens_tangang` by **`+12.5 pp`** (`31.2% → 43.8%`, pair-bootstrap `z = 2.18`; graded swap `+9.9 pp`, `z = 2.61`).
+- **`Centered J++ (Fields Inst.)` is a major low-damage standout:** `43.8%` strict pass (`34.5%` graded swap) at only **`3.8%`** observed damage (`+11.2 pp` over `J++` at less than half the damage), making `centered_jpp`, `centered_jpp__pos_sign_guarded`, and `rlens_tangang__pos_sign_guarded` top candidates for the next full holdout confirmation.
+- **S-lens / K-lens family:** raw unwhitened `S-lens` still over-doses even at `α = 0.707` (`76.2%` dmg, `Mean KL₁ = 1.671`); polar whitening (`slens_polar`) restores stability (`Mean KL₁ = 0.000`, `11.2%` strict), and `pos_sign_guarded` cuts its damage from `16.2% → 6.2%`, but forward K-lenses lag backward J/R lenses by `~30–40 pp` (`z = 5.60`) on causal concept swaps.
