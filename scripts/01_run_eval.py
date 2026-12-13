@@ -32,6 +32,21 @@ import torch
 from transformers import AutoModelForCausalLM, AutoTokenizer
 from transformers.cache_utils import DynamicCache
 
+_SRC_DIR = str(Path(__file__).resolve().parents[1] / "src")
+if _SRC_DIR not in sys.path:
+    sys.path.insert(0, _SRC_DIR)
+
+from causal_concept_swap.editing import (  # noqa: E402
+    KNOWN_EDIT_RULES,
+    FusedLegacyPinvContext,
+    base_lens,
+    build_part_basis,
+    compute_edit_delta,
+    part_of,
+    rule_of,
+    strip_rule_suffix,
+)
+
 MODEL_SNAPSHOT = (
     Path.home()
     / ".cache/huggingface/hub/models--Qwen--Qwen3-4B/snapshots/1cfa9a7208912126459214e8b04321603b3df60c"
@@ -41,159 +56,10 @@ OUT_DIR = Path("outputs")
 LAYERS = list(range(14, 29))
 RESID_LENSES = ("jlens", "jpp", "resid_pooled")
 LENSES = ("jlens", "jpp", "resid_pooled", "wide_pooled")
-KNOWN_EDIT_RULES = ("legacy_pinv", "positive_pinv", "positive_qr", "sign_guarded", "pos_sign_guarded", "microlens_swap")
 METHODS = ("edit", "ctrl_only", "ctrl_table", "ctrl_random")
 NEW_TOKENS = {"off": 48, "on": 1536}
 FORCE_SUFFIX = "\n\nI should answer now.\n</think>\n\n"
 FORCE_TOKENS = 64
-
-
-def strip_rule_suffix(name: str) -> tuple[str, str | None]:
-    for r in KNOWN_EDIT_RULES:
-        suf = f"__{r}"
-        if name.endswith(suf):
-            return name[: -len(suf)], r
-    return name, None
-
-
-def rule_of(name: str, default_rule: str) -> str:
-    _, r = strip_rule_suffix(name)
-    return r if r is not None else default_rule
-
-
-def base_lens(name: str) -> str:
-    core, _ = strip_rule_suffix(name)
-    return core.split("@")[0].split(":")[0]
-
-
-def part_of(name: str) -> str | None:
-    core, _ = strip_rule_suffix(name)
-    return core.split("@")[1].split(":")[0] if "@" in core else None
-
-
-def build_part_basis(V_part: torch.Tensor, ns: int) -> dict[str, torch.Tensor]:
-    """Exact per-hook basis and orthonormal source subspace (exact fused low-rank basis)."""
-    Vf = V_part.double()
-    P = torch.linalg.pinv(Vf).T.float()
-    V_src = Vf[:, :ns]
-    u, s, _ = torch.linalg.svd(V_src, full_matrices=False)
-    keep = s > (1e-6 * s[0] if s.numel() and s[0] > 0 else 0.0)
-    Q_src = u[:, keep].float()
-    src_norms = V_src.norm(dim=0, keepdim=True).clamp_min(1e-12)
-    src_mean = (V_src / src_norms).sum(dim=1)
-    v_src_dir = (src_mean / src_mean.norm().clamp_min(1e-12)).float()
-    v_tgt = Vf[:, ns]
-    v_tgt_dir = (v_tgt / v_tgt.norm().clamp_min(1e-12)).float()
-    return {
-        "V": Vf.float(),
-        "P": P,
-        "Q_src": Q_src,
-        "v_src_dir": v_src_dir,
-        "v_tgt_dir": v_tgt_dir,
-    }
-
-
-def compute_edit_delta(
-    x: torch.Tensor,
-    part_basis: dict[str, torch.Tensor],
-    ns: int,
-    *,
-    add: bool,
-    remove: bool,
-    rule: str = "legacy_pinv",
-    latch: bool = False,
-    alphas: torch.Tensor | None = None,
-    norm_cap: float | None = None,
-    mean_h: torch.Tensor | None = None,
-) -> torch.Tensor:
-    """Compute concept-swap delta for activations x [..., width] (supports optional residual centering)."""
-    xf = x.float()
-    if mean_h is not None:
-        xf = xf - mean_h.float()
-    if rule == "positive_qr":
-        Q_src = part_basis["Q_src"]
-        v_src_dir = part_basis["v_src_dir"]
-        v_tgt_dir = part_basis["v_tgt_dir"]
-        src_score = xf @ v_src_dir
-        gate = src_score > 0
-        if latch:
-            gate = gate & (src_score > (xf @ v_tgt_dir))
-        proj_c = xf @ Q_src
-        proj_src = proj_c @ Q_src.T
-        delta = torch.zeros_like(xf)
-        if remove:
-            delta = delta - proj_src
-        if add:
-            delta = delta + proj_c.norm(dim=-1, keepdim=True) * v_tgt_dir
-        delta = delta * gate.unsqueeze(-1).to(xf.dtype)
-    elif rule == "sign_guarded":
-        # Wang & Reid (2026, arXiv:2609.32102): x_G = x + |x^T a|(b - a)
-        v_src_dir = part_basis["v_src_dir"]
-        v_tgt_dir = part_basis["v_tgt_dir"]
-        mag = (xf @ v_src_dir).abs().unsqueeze(-1)
-        delta = torch.zeros_like(xf)
-        if remove:
-            delta = delta - mag * v_src_dir
-        if add:
-            delta = delta + mag * v_tgt_dir
-    elif rule == "pos_sign_guarded":
-        # Multi-layer residual-safe sign-guarded edit: clamps negative projections to 0 so
-        # stacked residual layers (adjacent-layer cos ~0.89) never exponentially re-amplify x^T a < 0.
-        v_src_dir = part_basis["v_src_dir"]
-        v_tgt_dir = part_basis["v_tgt_dir"]
-        mag = (xf @ v_src_dir).clamp_min(0.0).unsqueeze(-1)
-        delta = torch.zeros_like(xf)
-        if remove:
-            delta = delta - mag * v_src_dir
-        if add:
-            delta = delta + mag * v_tgt_dir
-    elif rule == "microlens_swap":
-        # Zahedi, Zhu & Wu (2026, arXiv:2611.13322): h' = h - (h . a) a + s |h . a| b
-        v_src_dir = part_basis["v_src_dir"]
-        v_tgt_dir = part_basis["v_tgt_dir"]
-        proj = (xf @ v_src_dir).unsqueeze(-1)
-        delta = torch.zeros_like(xf)
-        if remove:
-            delta = delta - proj * v_src_dir
-        if add:
-            delta = delta + proj.abs() * v_tgt_dir
-    elif rule == "positive_pinv":
-        V, P = part_basis["V"], part_basis["P"]
-        c = xf @ P
-        c_src = c[..., :ns]
-        src_sum = c_src.sum(-1, keepdim=True)
-        gate = src_sum > 0
-        if latch:
-            gate = gate & (src_sum > c[..., ns : ns + 1])
-        c_pos = c_src.clamp_min(0)
-        d = torch.zeros_like(c)
-        if remove:
-            d[..., :ns] = -c_pos
-        if add:
-            d[..., ns] = c_pos.sum(-1)
-        delta = (d @ V.T) * gate.to(xf.dtype)
-    elif rule == "legacy_pinv":
-        V, P = part_basis["V"], part_basis["P"]
-        c = xf @ P
-        d = torch.zeros_like(c)
-        if remove:
-            d[..., :ns] = -c[..., :ns]
-        if add:
-            d[..., ns] = c[..., :ns].sum(-1)
-        delta = d @ V.T
-    else:
-        raise ValueError(f"Unknown edit rule: {rule!r}")
-
-    if alphas is not None:
-        a = alphas
-        while a.ndim < delta.ndim:
-            a = a.unsqueeze(-1)
-        delta = a * delta
-    if norm_cap is not None:
-        max_norm = norm_cap * x.float().norm(dim=-1, keepdim=True).clamp_min(1e-12)
-        d_norm = delta.norm(dim=-1, keepdim=True).clamp_min(1e-12)
-        delta = delta * (max_norm / d_norm).clamp_max(1.0)
-    return delta
 
 
 def sample_next_token(
@@ -211,69 +77,6 @@ def sample_next_token(
         scaled = scaled.masked_fill(mask, float("-inf"))
     probs = scaled.softmax(dim=-1)
     return torch.multinomial(probs, num_samples=1).squeeze(-1)
-
-
-class FusedLegacyPinvContext:
-    """Vectorized low-rank bmm hook context for rule='legacy_pinv' (zero Python loops per token).
-
-    Algebraically identical to legacy_pinv:
-      c_src = x @ P[:, :ns]
-      delta = alpha * ( (-c_src @ V[:, :ns].T if remove) + (c_src.sum(-1, keepdim=True) @ V[:, ns:ns+1].T if add) )
-            = (x @ A) @ B.T   where A = P[:, :ns], B = alpha * ((-V[:, :ns] if remove) + (V[:, ns:ns+1] if add)).
-    """
-
-    def __init__(
-        self,
-        row_meta: list[tuple[object, float]],
-        group_specs: dict[object, tuple[dict, int, bool, bool]],
-        layers: list[int],
-        keys: tuple[str, ...],
-        dev: torch.device,
-        mean_h: dict[int, torch.Tensor] | None = None,
-    ):
-        B = len(row_meta)
-        k_max = max(group_specs[gkey][1] for gkey, _ in row_meta if gkey is not None)
-        self.layers = layers
-        self.keys = keys
-        self.mean_h = mean_h
-        self.A: dict[int, dict[str, torch.Tensor]] = {}
-        self.B_T: dict[int, dict[str, torch.Tensor]] = {}
-
-        # Prebuild per-(gkey, layer, key) unscaled (A_g, B_g) once, then gather into [B, width, k_max].
-        for l in layers:
-            self.A[l] = {}
-            self.B_T[l] = {}
-            for key in keys:
-                first_pb = next(iter(group_specs.values()))[0][l][key]
-                width = first_pb["V"].shape[0]
-                A_all = torch.zeros((B, width, k_max), device=dev, dtype=torch.float32)
-                B_all = torch.zeros((B, width, k_max), device=dev, dtype=torch.float32)
-                cache_g: dict[object, tuple[torch.Tensor, torch.Tensor]] = {}
-                for r, (gkey, alpha) in enumerate(row_meta):
-                    if gkey is None or alpha == 0.0:
-                        continue
-                    if gkey not in cache_g:
-                        basis, ns, add, remove = group_specs[gkey]
-                        pb = basis[l][key]
-                        A_g = pb["P"][:, :ns]  # [width, ns]
-                        B_g = torch.zeros_like(A_g)
-                        if remove:
-                            B_g = B_g - pb["V"][:, :ns]
-                        if add:
-                            B_g = B_g + pb["V"][:, ns : ns + 1]
-                        cache_g[gkey] = (A_g, B_g)
-                    A_g, B_g = cache_g[gkey]
-                    ns_r = A_g.shape[1]
-                    A_all[r, :, :ns_r] = A_g
-                    B_all[r, :, :ns_r] = float(alpha) * B_g
-                self.A[l][key] = A_all
-                self.B_T[l][key] = B_all.transpose(1, 2).contiguous()  # [B, k_max, width]
-
-    def compact(self, keep_t: torch.Tensor) -> None:
-        for l in self.layers:
-            for key in self.keys:
-                self.A[l][key] = self.A[l][key].index_select(0, keep_t)
-                self.B_T[l][key] = self.B_T[l][key].index_select(0, keep_t)
 
 
 class CompactHookContext:
@@ -547,19 +350,11 @@ def main() -> None:
             mh = lens_mean_h(lens_name)
 
             if isinstance(ctx, FusedLegacyPinvContext):
-                def apply_fused(x: torch.Tensor, l: int, key: str) -> torch.Tensor:
-                    xf = x.float()
-                    if ctx.mean_h is not None and key == "resid":
-                        xf = xf - ctx.mean_h[l]
-                    h = torch.bmm(xf, ctx.A[l][key])
-                    delta = torch.bmm(h, ctx.B_T[l][key])
-                    return x + delta.to(x.dtype)
-
                 for l in layers_for(lens_name):
                     blk = model.model.layers[l]
                     if resid_mode:
                         def f_post(m, a, out, l=l):
-                            h = apply_fused(out[0] if isinstance(out, tuple) else out, l, "resid")
+                            h = ctx.apply(out[0] if isinstance(out, tuple) else out, l, "resid")
                             return (h, *out[1:]) if isinstance(out, tuple) else h
                         st.callback(blk.register_forward_hook(f_post).remove)
                     else:
@@ -567,7 +362,7 @@ def main() -> None:
                             if part not in (None, key):
                                 continue
                             def f_pre(m, a, l=l, key=key):
-                                return (apply_fused(a[0], l, key), *a[1:])
+                                return (ctx.apply(a[0], l, key), *a[1:])
                             st.callback(mod.register_forward_pre_hook(f_pre).remove)
                 return
 

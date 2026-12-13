@@ -4,6 +4,38 @@ from __future__ import annotations
 
 import torch
 
+KNOWN_EDIT_RULES = (
+    "legacy_pinv",
+    "positive_pinv",
+    "positive_qr",
+    "sign_guarded",
+    "pos_sign_guarded",
+    "microlens_swap",
+)
+
+
+def strip_rule_suffix(name: str) -> tuple[str, str | None]:
+    for r in KNOWN_EDIT_RULES:
+        suf = f"__{r}"
+        if name.endswith(suf):
+            return name[: -len(suf)], r
+    return name, None
+
+
+def rule_of(name: str, default_rule: str) -> str:
+    _, r = strip_rule_suffix(name)
+    return r if r is not None else default_rule
+
+
+def base_lens(name: str) -> str:
+    core, _ = strip_rule_suffix(name)
+    return core.split("@")[0].split(":")[0]
+
+
+def part_of(name: str) -> str | None:
+    core, _ = strip_rule_suffix(name)
+    return core.split("@")[1].split(":")[0] if "@" in core else None
+
 
 def build_part_basis(V_part: torch.Tensor, ns: int) -> dict[str, torch.Tensor]:
     """Compute exact per-hook pseudoinverse and orthonormal source subspace."""
@@ -38,9 +70,12 @@ def compute_edit_delta(
     latch: bool = False,
     alphas: torch.Tensor | None = None,
     norm_cap: float | None = None,
+    mean_h: torch.Tensor | None = None,
 ) -> torch.Tensor:
-    """Compute coordinate-swap delta for activations x [..., width]."""
+    """Compute coordinate-swap delta for activations x [..., width] (supports optional residual centering)."""
     xf = x.float()
+    if mean_h is not None:
+        xf = xf - mean_h.float()
     if rule == "positive_qr":
         Q_src = part_basis["Q_src"]
         v_src_dir = part_basis["v_src_dir"]
@@ -57,6 +92,36 @@ def compute_edit_delta(
         if add:
             delta = delta + proj_c.norm(dim=-1, keepdim=True) * v_tgt_dir
         delta = delta * gate.unsqueeze(-1).to(xf.dtype)
+    elif rule == "sign_guarded":
+        # Wang & Reid (2026): x_G = x + |x^T a|(b - a)
+        v_src_dir = part_basis["v_src_dir"]
+        v_tgt_dir = part_basis["v_tgt_dir"]
+        mag = (xf @ v_src_dir).abs().unsqueeze(-1)
+        delta = torch.zeros_like(xf)
+        if remove:
+            delta = delta - mag * v_src_dir
+        if add:
+            delta = delta + mag * v_tgt_dir
+    elif rule == "pos_sign_guarded":
+        # Multi-layer residual-safe sign-guarded edit: clamp negative reads to 0.
+        v_src_dir = part_basis["v_src_dir"]
+        v_tgt_dir = part_basis["v_tgt_dir"]
+        mag = (xf @ v_src_dir).clamp_min(0.0).unsqueeze(-1)
+        delta = torch.zeros_like(xf)
+        if remove:
+            delta = delta - mag * v_src_dir
+        if add:
+            delta = delta + mag * v_tgt_dir
+    elif rule == "microlens_swap":
+        # Zahedi, Zhu & Wu (2026): h' = h - (h . a) a + s |h . a| b
+        v_src_dir = part_basis["v_src_dir"]
+        v_tgt_dir = part_basis["v_tgt_dir"]
+        proj = (xf @ v_src_dir).unsqueeze(-1)
+        delta = torch.zeros_like(xf)
+        if remove:
+            delta = delta - proj * v_src_dir
+        if add:
+            delta = delta + proj.abs() * v_tgt_dir
     elif rule == "positive_pinv":
         V, P = part_basis["V"], part_basis["P"]
         c = xf @ P
@@ -90,7 +155,7 @@ def compute_edit_delta(
             a = a.unsqueeze(-1)
         delta = a * delta
     if norm_cap is not None:
-        max_norm = norm_cap * xf.norm(dim=-1, keepdim=True).clamp_min(1e-12)
+        max_norm = norm_cap * x.float().norm(dim=-1, keepdim=True).clamp_min(1e-12)
         d_norm = delta.norm(dim=-1, keepdim=True).clamp_min(1e-12)
         delta = delta * (max_norm / d_norm).clamp_max(1.0)
     return delta
@@ -106,11 +171,13 @@ class FusedLegacyPinvContext:
         layers: list[int],
         keys: tuple[str, ...],
         dev: torch.device,
+        mean_h: dict[int, torch.Tensor] | None = None,
     ):
         B = len(row_meta)
         k_max = max((group_specs[gkey][1] for gkey, _ in row_meta if gkey is not None), default=1)
         self.layers = layers
         self.keys = keys
+        self.mean_h = mean_h
         self.A: dict[int, dict[str, torch.Tensor]] = {}
         self.B_T: dict[int, dict[str, torch.Tensor]] = {}
 
@@ -145,6 +212,8 @@ class FusedLegacyPinvContext:
 
     def apply(self, x: torch.Tensor, layer: int, key: str) -> torch.Tensor:
         xf = x.float()
+        if self.mean_h is not None and key == "resid":
+            xf = xf - self.mean_h[layer].float()
         h = torch.bmm(xf, self.A[layer][key])
         delta = torch.bmm(h, self.B_T[layer][key])
         return x + delta.to(x.dtype)
