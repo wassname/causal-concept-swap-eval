@@ -6,18 +6,18 @@
   "n_prompts": 320,
   "overall": {
     "jpp": {
-      "alpha": 1.4142,
-      "pass_ci": [
+      "strict_pass": 0.2833,
+      "marginal_ci": [
         0.2833,
         0.2417,
         0.326
       ],
-      "damage": 0.1021,
       "within_pair_ci": [
-        0.283333,
-        0.255703,
-        0.310963
-      ]
+        0.2833,
+        0.2567,
+        0.31
+      ],
+      "damage": 0.1021
     },
     "resid_pooled": {
       "alpha": 1.4142,
@@ -34,32 +34,46 @@
       ]
     },
     "jlens": {
-      "alpha": 1.4142,
-      "pass_ci": [
+      "strict_pass": 0.2365,
+      "marginal_ci": [
         0.2365,
-        0.1969,
-        0.276
+        0.1979,
+        0.2761
       ],
-      "damage": 0.0969,
       "within_pair_ci": [
-        0.236458,
-        0.205612,
-        0.267304
-      ]
+        0.2365,
+        0.2027,
+        0.2703
+      ],
+      "damage": 0.0969
     },
     "wide_pooled": {
-      "alpha": 1.4142,
-      "pass_ci": [
+      "strict_pass": 0.3344,
+      "marginal_ci": [
         0.3344,
-        0.2917,
-        0.3792
+        0.2896,
+        0.3781
       ],
-      "damage": 0.1365,
       "within_pair_ci": [
-        0.334375,
-        0.303163,
-        0.365587
-      ]
+        0.3344,
+        0.3028,
+        0.3659
+      ],
+      "damage": 0.1365
+    },
+    "gain_uc_jpp__pos_sign_guarded": {
+      "strict_pass": 0.3958,
+      "marginal_ci": [
+        0.3958,
+        0.351,
+        0.4417
+      ],
+      "within_pair_ci": [
+        0.3958,
+        0.3633,
+        0.4284
+      ],
+      "damage": 0.1031
     }
   },
   "by_category": {
@@ -68,18 +82,18 @@
       "n_pairs": 20,
       "lenses": {
         "jpp": {
-          "alpha": 1.4142,
-          "pass_ci": [
+          "strict_pass": 0.25,
+          "marginal_ci": [
             0.25,
-            0.1333,
-            0.3833
+            0.1417,
+            0.375
           ],
-          "damage": 0.0083,
           "within_pair_ci": [
             0.25,
-            0.142177,
-            0.357823
-          ]
+            0.149,
+            0.351
+          ],
+          "damage": 0.0083
         },
         "resid_pooled": {
           "alpha": 1.4142,
@@ -96,32 +110,46 @@
           ]
         },
         "jlens": {
-          "alpha": 1.4142,
-          "pass_ci": [
+          "strict_pass": 0.0833,
+          "marginal_ci": [
             0.0833,
             0.0333,
             0.1417
           ],
-          "damage": 0.0,
           "within_pair_ci": [
-            0.083333,
-            0.007029,
-            0.159637
-          ]
+            0.0833,
+            0.0018,
+            0.1648
+          ],
+          "damage": 0.0
         },
         "wide_pooled": {
-          "alpha": 1.4142,
-          "pass_ci": [
+          "strict_pass": 0.25,
+          "marginal_ci": [
             0.25,
             0.15,
-            0.3667
+            0.3583
           ],
-          "damage": 0.0417,
           "within_pair_ci": [
             0.25,
-            0.167791,
-            0.332209
-          ]
+            0.1547,
+            0.3453
+          ],
+          "damage": 0.0417
+        },
+        "gain_uc_jpp__pos_sign_guarded": {
+          "strict_pass": 0.375,
+          "marginal_ci": [
+            0.375,
+            0.25,
+            0.5
+          ],
+          "within_pair_ci": [
+            0.375,
+            0.2697,
+            0.4803
+          ],
+          "damage": 0.0167
         }
       }
     },
@@ -130,18 +158,18 @@
       "n_pairs": 20,
       "lenses": {
         "jpp": {
-          "alpha": 1.4142,
-          "pass_ci": [
+          "strict_pass": 0.1,
+          "marginal_ci": [
             0.1,
-            0.0417,
-            0.1667
+            0.05,
+            0.1583
           ],
-          "damage": 0.0667,
           "within_pair_ci": [
             0.1,
-            0.053161,
-            0.146839
-          ]
+            0.0358,
+            0.1642
+          ],
+          "damage": 0.0667
         },
         "resid_pooled": {
           "alpha": 1.4142,
@@ -158,32 +186,46 @@
           ]
         },
         "jlens": {
-          "alpha": 1.4142,
-          "pass_ci": [
+          "strict_pass": 0.1667,
+          "marginal_ci": [
             0.1667,
             0.0833,
             0.2583
           ],
-          "damage": 0.0417,
           "within_pair_ci": [
-            0.166667,
-            0.087688,
-            0.245646
-          ]
+            0.1667,
+            0.0757,
+            0.2577
+          ],
+          "damage": 0.0417
         },
         "wide_pooled": {
-          "alpha": 1.4142,
-          "pass_ci": [
+          "strict_pass": 0.2333,
+          "marginal_ci": [
             0.2333,
-            0.1417,
-            0.3333
+            0.1333,
+            0.325
           ],
-          "damage": 0.1333,
           "within_pair_ci": [
-            0.233333,
-            0.151103,
-            0.315564
-          ]
+            0.2333,
+            0.1601,
+            0.3065
+          ],
+          "damage": 0.1333
+        },
+        "gain_uc_jpp__pos_sign_guarded": {
+          "strict_pass": 0.35,
+          "marginal_ci": [
+            0.35,
+            0.2167,
+            0.4917
+          ],
+          "within_pair_ci": [
+            0.35,
+            0.2485,
+            0.4515
+          ],
+          "damage": 0.0333
         }
       }
     },
@@ -192,18 +234,18 @@
       "n_pairs": 20,
       "lenses": {
         "jpp": {
-          "alpha": 1.4142,
-          "pass_ci": [
+          "strict_pass": 0.2583,
+          "marginal_ci": [
             0.2583,
             0.1583,
             0.375
           ],
-          "damage": 0.0583,
           "within_pair_ci": [
-            0.258333,
-            0.171905,
-            0.344761
-          ]
+            0.2583,
+            0.1791,
+            0.3375
+          ],
+          "damage": 0.0583
         },
         "resid_pooled": {
           "alpha": 1.4142,
@@ -220,32 +262,46 @@
           ]
         },
         "jlens": {
-          "alpha": 1.4142,
-          "pass_ci": [
+          "strict_pass": 0.2083,
+          "marginal_ci": [
             0.2083,
             0.125,
-            0.2917
+            0.3
           ],
-          "damage": 0.025,
           "within_pair_ci": [
-            0.208333,
-            0.115031,
-            0.301636
-          ]
+            0.2083,
+            0.1033,
+            0.3133
+          ],
+          "damage": 0.025
         },
         "wide_pooled": {
-          "alpha": 1.4142,
-          "pass_ci": [
+          "strict_pass": 0.25,
+          "marginal_ci": [
             0.25,
             0.1583,
-            0.35
+            0.3583
           ],
-          "damage": 0.0917,
           "within_pair_ci": [
             0.25,
-            0.178903,
-            0.321097
-          ]
+            0.1797,
+            0.3203
+          ],
+          "damage": 0.0917
+        },
+        "gain_uc_jpp__pos_sign_guarded": {
+          "strict_pass": 0.3167,
+          "marginal_ci": [
+            0.3167,
+            0.2,
+            0.4417
+          ],
+          "within_pair_ci": [
+            0.3167,
+            0.2274,
+            0.406
+          ],
+          "damage": 0.025
         }
       }
     },
@@ -254,18 +310,18 @@
       "n_pairs": 20,
       "lenses": {
         "jpp": {
-          "alpha": 1.4142,
-          "pass_ci": [
+          "strict_pass": 0.4167,
+          "marginal_ci": [
             0.4167,
             0.2917,
             0.5417
           ],
-          "damage": 0.2,
           "within_pair_ci": [
-            0.416667,
-            0.3363,
-            0.497034
-          ]
+            0.4167,
+            0.3513,
+            0.482
+          ],
+          "damage": 0.2
         },
         "resid_pooled": {
           "alpha": 1.4142,
@@ -282,32 +338,46 @@
           ]
         },
         "jlens": {
-          "alpha": 1.4142,
-          "pass_ci": [
+          "strict_pass": 0.4167,
+          "marginal_ci": [
             0.4167,
-            0.2917,
+            0.2833,
             0.55
           ],
-          "damage": 0.175,
           "within_pair_ci": [
-            0.416667,
-            0.338664,
-            0.494669
-          ]
+            0.4167,
+            0.3261,
+            0.5072
+          ],
+          "damage": 0.175
         },
         "wide_pooled": {
-          "alpha": 1.4142,
-          "pass_ci": [
+          "strict_pass": 0.4167,
+          "marginal_ci": [
             0.4167,
-            0.275,
+            0.2833,
             0.5583
           ],
-          "damage": 0.3,
           "within_pair_ci": [
-            0.416667,
-            0.315656,
-            0.517677
-          ]
+            0.4167,
+            0.3144,
+            0.5189
+          ],
+          "damage": 0.3
+        },
+        "gain_uc_jpp__pos_sign_guarded": {
+          "strict_pass": 0.5583,
+          "marginal_ci": [
+            0.5583,
+            0.45,
+            0.675
+          ],
+          "within_pair_ci": [
+            0.5583,
+            0.4868,
+            0.6299
+          ],
+          "damage": 0.2083
         }
       }
     },
@@ -316,18 +386,18 @@
       "n_pairs": 20,
       "lenses": {
         "jpp": {
-          "alpha": 1.4142,
-          "pass_ci": [
+          "strict_pass": 0.2833,
+          "marginal_ci": [
             0.2833,
-            0.175,
+            0.1667,
             0.4
           ],
-          "damage": 0.2333,
           "within_pair_ci": [
-            0.283333,
-            0.229205,
-            0.337462
-          ]
+            0.2833,
+            0.2246,
+            0.342
+          ],
+          "damage": 0.2333
         },
         "resid_pooled": {
           "alpha": 1.4142,
@@ -344,32 +414,46 @@
           ]
         },
         "jlens": {
-          "alpha": 1.4142,
-          "pass_ci": [
+          "strict_pass": 0.2333,
+          "marginal_ci": [
             0.2333,
-            0.1333,
+            0.1417,
             0.3333
           ],
-          "damage": 0.2667,
           "within_pair_ci": [
-            0.233333,
-            0.175526,
-            0.291141
-          ]
+            0.2333,
+            0.1803,
+            0.2863
+          ],
+          "damage": 0.2667
         },
         "wide_pooled": {
-          "alpha": 1.4142,
-          "pass_ci": [
+          "strict_pass": 0.4,
+          "marginal_ci": [
             0.4,
             0.2917,
             0.5083
           ],
-          "damage": 0.2417,
           "within_pair_ci": [
             0.4,
-            0.318076,
-            0.481924
-          ]
+            0.3113,
+            0.4887
+          ],
+          "damage": 0.2417
+        },
+        "gain_uc_jpp__pos_sign_guarded": {
+          "strict_pass": 0.35,
+          "marginal_ci": [
+            0.35,
+            0.2333,
+            0.475
+          ],
+          "within_pair_ci": [
+            0.35,
+            0.281,
+            0.419
+          ],
+          "damage": 0.275
         }
       }
     },
@@ -378,18 +462,18 @@
       "n_pairs": 20,
       "lenses": {
         "jpp": {
-          "alpha": 1.4142,
-          "pass_ci": [
+          "strict_pass": 0.3917,
+          "marginal_ci": [
             0.3917,
             0.25,
             0.5417
           ],
-          "damage": 0.1583,
           "within_pair_ci": [
-            0.391667,
-            0.313702,
-            0.469632
-          ]
+            0.3917,
+            0.3259,
+            0.4575
+          ],
+          "damage": 0.1583
         },
         "resid_pooled": {
           "alpha": 1.4142,
@@ -406,32 +490,46 @@
           ]
         },
         "jlens": {
-          "alpha": 1.4142,
-          "pass_ci": [
+          "strict_pass": 0.2417,
+          "marginal_ci": [
             0.2417,
             0.1333,
             0.3583
           ],
-          "damage": 0.2,
           "within_pair_ci": [
-            0.241667,
-            0.15345,
-            0.329883
-          ]
+            0.2417,
+            0.1415,
+            0.3419
+          ],
+          "damage": 0.2
         },
         "wide_pooled": {
-          "alpha": 1.4142,
-          "pass_ci": [
+          "strict_pass": 0.55,
+          "marginal_ci": [
             0.55,
-            0.3917,
-            0.7167
+            0.3833,
+            0.7083
           ],
-          "damage": 0.1583,
           "within_pair_ci": [
             0.55,
-            0.44614,
-            0.65386
-          ]
+            0.4453,
+            0.6547
+          ],
+          "damage": 0.1583
+        },
+        "gain_uc_jpp__pos_sign_guarded": {
+          "strict_pass": 0.4583,
+          "marginal_ci": [
+            0.4583,
+            0.325,
+            0.6
+          ],
+          "within_pair_ci": [
+            0.4583,
+            0.3603,
+            0.5564
+          ],
+          "damage": 0.2
         }
       }
     },
@@ -440,18 +538,18 @@
       "n_pairs": 20,
       "lenses": {
         "jpp": {
-          "alpha": 1.4142,
-          "pass_ci": [
+          "strict_pass": 0.325,
+          "marginal_ci": [
             0.325,
             0.2333,
-            0.4083
+            0.4167
           ],
-          "damage": 0.0333,
           "within_pair_ci": [
             0.325,
-            0.251166,
-            0.398834
-          ]
+            0.2526,
+            0.3974
+          ],
+          "damage": 0.0333
         },
         "resid_pooled": {
           "alpha": 1.4142,
@@ -468,32 +566,46 @@
           ]
         },
         "jlens": {
-          "alpha": 1.4142,
-          "pass_ci": [
+          "strict_pass": 0.2583,
+          "marginal_ci": [
             0.2583,
             0.1583,
             0.3667
           ],
-          "damage": 0.0167,
           "within_pair_ci": [
-            0.258333,
-            0.159554,
-            0.357112
-          ]
+            0.2583,
+            0.1449,
+            0.3718
+          ],
+          "damage": 0.0167
         },
         "wide_pooled": {
-          "alpha": 1.4142,
-          "pass_ci": [
+          "strict_pass": 0.3167,
+          "marginal_ci": [
             0.3167,
             0.25,
             0.3833
           ],
-          "damage": 0.025,
           "within_pair_ci": [
-            0.316667,
-            0.237985,
-            0.395349
-          ]
+            0.3167,
+            0.242,
+            0.3913
+          ],
+          "damage": 0.025
+        },
+        "gain_uc_jpp__pos_sign_guarded": {
+          "strict_pass": 0.4167,
+          "marginal_ci": [
+            0.4167,
+            0.3,
+            0.5333
+          ],
+          "within_pair_ci": [
+            0.4167,
+            0.3081,
+            0.5252
+          ],
+          "damage": 0.0083
         }
       }
     },
@@ -502,18 +614,18 @@
       "n_pairs": 20,
       "lenses": {
         "jpp": {
-          "alpha": 1.4142,
-          "pass_ci": [
+          "strict_pass": 0.2417,
+          "marginal_ci": [
             0.2417,
             0.15,
             0.35
           ],
-          "damage": 0.0583,
           "within_pair_ci": [
-            0.241667,
-            0.157245,
-            0.326088
-          ]
+            0.2417,
+            0.1592,
+            0.3242
+          ],
+          "damage": 0.0583
         },
         "resid_pooled": {
           "alpha": 1.4142,
@@ -530,32 +642,46 @@
           ]
         },
         "jlens": {
-          "alpha": 1.4142,
-          "pass_ci": [
+          "strict_pass": 0.2833,
+          "marginal_ci": [
             0.2833,
             0.1583,
-            0.425
+            0.4167
           ],
-          "damage": 0.05,
           "within_pair_ci": [
-            0.283333,
-            0.186275,
-            0.380392
-          ]
+            0.2833,
+            0.1831,
+            0.3835
+          ],
+          "damage": 0.05
         },
         "wide_pooled": {
-          "alpha": 1.4142,
-          "pass_ci": [
+          "strict_pass": 0.2583,
+          "marginal_ci": [
             0.2583,
             0.1667,
             0.3583
           ],
-          "damage": 0.1,
           "within_pair_ci": [
-            0.258333,
-            0.188073,
-            0.328594
-          ]
+            0.2583,
+            0.1836,
+            0.3331
+          ],
+          "damage": 0.1
+        },
+        "gain_uc_jpp__pos_sign_guarded": {
+          "strict_pass": 0.3417,
+          "marginal_ci": [
+            0.3417,
+            0.225,
+            0.4583
+          ],
+          "within_pair_ci": [
+            0.3417,
+            0.2558,
+            0.4275
+          ],
+          "damage": 0.0583
         }
       }
     }

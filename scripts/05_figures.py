@@ -14,12 +14,12 @@ import matplotlib.pyplot as plt
 from PIL import Image
 
 SERIES = [
-    ("wide_pooled", "Pre-proj. R-lens (ours)", "#D55E00", "#B84D00", "D", 5.8, 2.0, +0.45, +0.21, 6),
-    ("jpp", "J++ (prior)", "#0072B2", "#005A8D", "o", 6.0, 2.0, +0.15, +0.07, 5),
-    ("resid_pooled", "Residual R-lens (LRP only)", "#4A5568", "#334155", "s", 5.2, 1.5, -0.15, -0.07, 4),
-    ("jlens", "J-lens (prior)", "#7B8794", "#475569", "o", 4.9, 1.4, -0.45, -0.21, 3),
+    ("gain_uc_jpp__pos_sign_guarded", "Gain-folded J++ (pos-sg)", "#009E73", "#007A59", "D", 6.0, 2.2, +0.48, +0.21, 7),
+    ("wide_pooled", "Pre-proj. R-lens", "#D55E00", "#B84D00", "s", 5.4, 1.9, +0.16, +0.07, 6),
+    ("jpp", "J++ (prior)", "#0072B2", "#005A8D", "o", 5.5, 1.7, -0.16, -0.07, 5),
+    ("jlens", "J-lens (prior)", "#7B8794", "#475569", "o", 4.9, 1.4, -0.48, -0.21, 4),
 ]
-CAT_ORDER = ["bash", "concepts", "code", "grid world", "chess", "goals", "morality", "preferences"]
+CAT_ORDER = ["concepts", "bash", "grid world", "morality", "code", "preferences", "chess", "goals"]
 CAT_DISPLAY = {
     "concepts": "Concepts",
     "preferences": "Preferences",
@@ -87,10 +87,12 @@ def render_hero(summary: dict, out_png: Path, out_svg: Path) -> None:
         mec = color if key == "jlens" else "white"
         mew = 1.2 if key == "jlens" else 0.6
         ax.plot(100 * m, y, marker=marker, ms=ms, color=color, mfc=mfc, mec=mec, mew=mew, zorder=z + 1)
-        weight = "bold" if key in ("jpp", "wide_pooled") else "normal"
+        weight = "bold" if key in ("gain_uc_jpp__pos_sign_guarded", "wide_pooled") else "normal"
         ax.text(
             100 * hi + 1.1, y, f"{label}  {100 * m:.1f}% ({100 * dmg:.0f}% dmg)",
-            color=tcolor, fontsize=8.5, fontweight=weight, va="center", ha="left", zorder=z + 2,
+            color=tcolor, fontsize=8.5, fontweight=weight, va="center", ha="left",
+            bbox=dict(facecolor="#EFF4F9", edgecolor="none", pad=1.0),
+            zorder=z + 2,
         )
 
     for yc, cat in zip(y_cats, CAT_ORDER):
@@ -98,7 +100,7 @@ def render_hero(summary: dict, out_png: Path, out_svg: Path) -> None:
         for key, _label, color, _tcolor, marker, ms, lw, _dy_ov, dy_cat, z in SERIES:
             m, lo, hi = st[key]["within_pair_ci"]
             y = yc + dy_cat
-            alpha_line = 0.88 if key in ("jpp", "wide_pooled") else 0.74
+            alpha_line = 0.90 if key in ("gain_uc_jpp__pos_sign_guarded", "wide_pooled") else 0.72
             ax.plot([100 * lo, 100 * hi], [y, y], color=color, lw=lw * 0.85, alpha=alpha_line, solid_capstyle="round", zorder=z)
             mfc = "white" if key == "jlens" else color
             mec = color if key == "jlens" else "white"
@@ -115,7 +117,7 @@ def render_hero(summary: dict, out_png: Path, out_svg: Path) -> None:
     ax.get_yticklabels()[0].set_color("#0F172A")
     ax.tick_params(axis="y", length=0, pad=6)
 
-    ax.set_xlim(-2.0, 72.5)
+    ax.set_xlim(-2.0, 84.0)
     ax.set_ylim(-0.10, 10.85)
     ax.set_xticks([0, 10, 20, 30, 40, 50, 60, 70])
     ax.set_xticklabels(["0%", "10%", "20%", "30%", "40%", "50%", "60%", "70%"], fontsize=9.0, color="#334155")
@@ -127,8 +129,8 @@ def render_hero(summary: dict, out_png: Path, out_svg: Path) -> None:
         ax.spines[sp].set_visible(False)
 
     fig.suptitle(
-        "Causal Concept Swap Eval (v3): Pre-proj. R-lens leads under 20% damage cap",
-        x=0.02, ha="left", fontsize=11.0, fontweight="bold", color="#0F172A",
+        "Causal Concept Swap Eval (v3): Gain-folded J++ (pos-sg) leads at 39.6% (10% dmg)",
+        x=0.02, ha="left", fontsize=10.8, fontweight="bold", color="#0F172A",
     )
 
     assert_no_clip(fig)
