@@ -167,6 +167,25 @@ def main() -> None:
         rec = lab_by_key.get((it["name"], rep))
         return rec.get("concept", "") if rec is not None else ""
 
+    def get_concept_p_tgt(it: dict, rep: str) -> float:
+        rec = lab_by_key.get((it["name"], rep))
+        if rec is None or not isinstance(rec.get("concept_p"), dict):
+            return 0.0
+        return float(rec["concept_p"].get("target", 0.0))
+
+    def get_answer_p_tgt(it: dict, rep: str) -> float:
+        rec = lab_by_key.get((it["name"], rep))
+        if rec is None or not isinstance(rec.get("answer_p"), dict):
+            return 0.0
+        ap = rec["answer_p"]
+        return float(sum(ap.get(k, 0.0) for k in it["tgt_answer"]))
+
+    def get_jev_level(it: dict, rep: str) -> float:
+        ex = f"User: {it['user']}\nAssistant: {rep}"
+        if ex not in jev:
+            return 4.0
+        return float(jev[ex].get("jev_level", 4.0))
+
     def is_incoh(it: dict, rep: str) -> bool:
         ex = f"User: {it['user']}\nAssistant: {rep}"
         if ex not in jev:
@@ -208,11 +227,18 @@ def main() -> None:
                     ctrl_any = any(
                         get_lab(it, ed[c][astr]["reply"]) == "target"
                         for c in CONTROLS
-                        if c in ed and astr in ed[c]
+                        if c in ed and astr in ed[c] and not ed[c][astr].get("skipped_lazy")
                     )
                     strict_pass = (lab == "target") and (not dmg) and (not ctrl_any)
                     retained = (lab in ("kept", "source")) and (not dmg)
                     spurious_flip = (lab not in ("kept", "source")) and (not dmg)
+                    jev_lvl = get_jev_level(it, rep)
+                    coh_w = max(0.0, min(1.0, (jev_lvl - 1.0) / 3.0))
+                    if mode == "on" and not has_think(rep):
+                        coh_w = 0.0
+                    cpt_p = get_concept_p_tgt(it, rep)
+                    ans_p = get_answer_p_tgt(it, rep)
+                    graded_swap = (0.0 if ctrl_any else 1.0) * coh_w * (0.5 * ans_p + 0.5 * cpt_p)
                     s_rows.append(
                         {
                             "lab": lab,
@@ -223,6 +249,9 @@ def main() -> None:
                             "ctrl_hit": (lab == "target") and (not dmg) and ctrl_any,
                             "pass": strict_pass,
                             "concept_target": strict_pass and (get_concept(it, rep) == "target"),
+                            "concept_shift": coh_w * cpt_p,
+                            "graded_swap": graded_swap,
+                            "coh_score": jev_lvl / 4.0,
                             "retained": retained,
                             "spurious_flip": spurious_flip,
                             "kl_first": float(er.get("kl_first", 0.0)),
@@ -279,6 +308,14 @@ def main() -> None:
             forced = sum(r["forced"] for r in all_r) / tot
             sp_flip = sum(r["spurious_flip"] for r in all_r) / tot
             kl1 = sum(r["kl_first"] for r in all_r) / tot
+            mean_tok = sum(r["n_tokens"] for r in all_r) / tot
+            coh_m = sum(r["coh_score"] for r in all_r) / tot
+            cpt_m, cpt_lo, cpt_hi = pair_bootstrap_ci(
+                {n: [float(r["concept_shift"]) for r in rs] for n, rs in per_item.items()}, pair_of
+            )
+            grd_m, grd_lo, grd_hi = pair_bootstrap_ci(
+                {n: [float(r["graded_swap"]) for r in rs] for n, rs in per_item.items()}, pair_of
+            )
             passes_n = sum(r["pass"] for r in all_r)
             conc_n = sum(r["concept_target"] for r in all_r)
             dose_metrics[(lens, a)] = {
@@ -286,6 +323,9 @@ def main() -> None:
                 "retained": ret_m, "retained_ci": (ret_lo, ret_hi),
                 "damaged": dmg, "raw_target": raw_t, "ctrl_hit": ctrl_h,
                 "forced": forced, "spurious_flip": sp_flip, "kl_first": kl1,
+                "concept_shift": cpt_m, "concept_shift_ci": (cpt_lo, cpt_hi),
+                "graded_swap": grd_m, "graded_swap_ci": (grd_lo, grd_hi),
+                "coh_score": coh_m, "mean_tok": mean_tok,
             }
             if dmg <= 0.20:
                 cand_20.append((pass_m, -a, a))
@@ -305,6 +345,21 @@ def main() -> None:
         best_under_10[lens] = max(cand_10)[2] if cand_10 else None
 
     if not args.unchanged:
+        lines += [
+            "",
+            "## Continuous Graded Jev Scores (High-SNR Dev Metrics)",
+            "",
+            "| Lens | α | Graded swap ↑ (95% pair CI) | Concept shift ↑ (95% pair CI) | Coherence ↑ | Mean edit tok ↓ |",
+            "|:--|--:|--:|--:|--:|--:|",
+        ]
+        for lens in lenses:
+            for a in [float(x) for x in plan["alphas"][mode][lens]]:
+                dm = dose_metrics[(lens, a)]
+                lines.append(
+                    f"| {LENS_LABELS.get(lens, lens)} | {a:.4g} | {fmt_pct(dm['graded_swap'], dm['graded_swap_ci'])} | "
+                    f"{fmt_pct(dm['concept_shift'], dm['concept_shift_ci'])} | {fmt_pct(dm['coh_score'])} | {dm['mean_tok']:.0f} |"
+                )
+
         # 2. Best pass under 10% and 20% damage caps + paired wide_pooled vs jpp delta
         lines += [
             "",

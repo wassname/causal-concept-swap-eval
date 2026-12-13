@@ -90,3 +90,45 @@ def test_centered_fused_matches_compute_edit_delta():
         x[1:2], pb, 2, add=False, remove=True, rule="legacy_pinv", alphas=torch.tensor([0.75]), mean_h=mean_h
     )
     assert torch.allclose(out_fused, x + torch.cat([ref0, ref1], dim=0), atol=1e-5)
+
+
+def test_fused_rank1_exact_parity_and_compaction():
+    g = torch.Generator().manual_seed(13)
+    d = 48
+    pb0 = editing.build_part_basis(torch.randn(d, 4, generator=g), ns=3)
+    pb1 = editing.build_part_basis(torch.randn(d, 3, generator=g), ns=2)
+    mean_h = torch.randn(d, generator=g) * 2.0
+    group_specs = {
+        ("a", "edit"): ({14: {"resid": pb0}}, 3, True, True),
+        ("a", "ctrl_only"): ({14: {"resid": pb0}}, 3, False, True),
+        ("b", "add_only"): ({14: {"resid": pb1}}, 2, True, False),
+    }
+    row_meta = [
+        (("a", "edit"), 1.4142),
+        (("a", "ctrl_only"), 0.7071),
+        (("b", "add_only"), 2.0),
+        (None, 0.0),
+    ]
+    x = torch.randn(len(row_meta), 6, d, generator=g)
+    keep_t = torch.tensor([0, 2], dtype=torch.long)
+
+    for rule in editing.FUSED_RANK1_RULES:
+        ctx = editing.FusedRank1Context(
+            row_meta, group_specs, [14], ("resid",), torch.device("cpu"), rule=rule, mean_h={14: mean_h}
+        )
+        out_fused = ctx.apply(x, 14, "resid")
+        out_ref = x.clone()
+        for r, (gk, alpha) in enumerate(row_meta):
+            if gk is None or alpha == 0.0:
+                continue
+            basis, ns, add, remove = group_specs[gk]
+            delta = editing.compute_edit_delta(
+                x[r : r + 1], basis[14]["resid"], ns, add=add, remove=remove, rule=rule,
+                alphas=torch.tensor([alpha]), mean_h=mean_h,
+            )
+            out_ref[r : r + 1] = x[r : r + 1] + delta
+        assert torch.allclose(out_fused, out_ref, atol=1e-5), f"Parity failed for {rule}"
+
+        ctx.compact(keep_t)
+        out_c = ctx.apply(x.index_select(0, keep_t), 14, "resid")
+        assert torch.allclose(out_c, out_ref.index_select(0, keep_t), atol=1e-5), f"Compact failed for {rule}"

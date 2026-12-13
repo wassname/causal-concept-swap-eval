@@ -79,6 +79,7 @@ def run_shard(
     compact_every: int,
     n_samples: int | None,
     extra_lens_bundle: str = "",
+    lazy_controls: bool = False,
 ) -> dict:
     t0 = time.perf_counter()
     work = Path("/root/work")
@@ -127,6 +128,8 @@ def run_shard(
         cmd += ["--n-samples", str(n_samples)]
     if extra_lens_bundle:
         cmd += ["--extra-lens-bundle", extra_lens_bundle]
+    if lazy_controls:
+        cmd += ["--lazy-controls"]
 
     env = dict(os.environ)
     env["PYTHONPATH"] = str(work / "src")
@@ -166,6 +169,7 @@ def run_all_shards(
     n_samples: int | None,
     extra_lens_bundle: str = "",
     gpu_choice: str = "A10G",
+    lazy_controls: bool = False,
 ) -> list[dict]:
     handles = [
         (
@@ -181,6 +185,7 @@ def run_all_shards(
                 compact_every,
                 n_samples,
                 extra_lens_bundle,
+                lazy_controls,
             ),
         )
         for i, s in shard_pairs
@@ -210,6 +215,7 @@ def main(
     compact_every: int = 16,
     n_samples: int = 0,
     extra_lens_bundle: str = "",
+    lazy_controls: bool = False,
 ):
     pairs_text = Path(pairs).read_text()
     plan_text = Path(plan).read_text()
@@ -238,5 +244,6 @@ def main(
         ns_arg,
         extra_lens_bundle,
         GPU_CHOICE,
+        lazy_controls,
     )
     print(f"All {len(res)} shard(s) completed for tag={tag}", flush=True)

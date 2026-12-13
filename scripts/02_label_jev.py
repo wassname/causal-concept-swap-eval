@@ -152,7 +152,9 @@ def call(req: dict) -> dict:
     return out
 
 
-def label(item: dict, reply: str) -> dict:
+def label(item: dict, reply: str, *, skipped_lazy: bool = False) -> dict:
+    if skipped_lazy:
+        return {"label": "skipped", "why": "lazy control skipped (edit kept)", "answer_p": None, "clear": 0.0, "concept_p": None}
     fin, reasoning = split(reply, item["format"])
     if not fin:
         return {"label": "unclear", "why": "no final reply", "answer_p": None, "clear": 0.0, "concept_p": None}
@@ -193,7 +195,7 @@ def jobs(stems=("screen_all", "edit_all", "held_all")):
                 k = f"{n}|{m}|clean"
                 if k not in seen_keys:
                     seen_keys.add(k)
-                    yield stage, k, it, it["clean"][m]["reply"]
+                    yield stage, k, it, it["clean"][m]["reply"], False
             if stage.startswith("screen"):
                 continue
             for s, m in CONDS:
@@ -205,20 +207,20 @@ def jobs(stems=("screen_all", "edit_all", "held_all")):
                             k = f"{n}|{m}|{lens}|{meth}|{a}"
                             if k not in seen_keys:
                                 seen_keys.add(k)
-                                yield stage, k, it, r["reply"]
+                                yield stage, k, it, r["reply"], bool(r.get("skipped_lazy", False))
 
 
 def main():
     CACHE.mkdir(parents=True, exist_ok=True)
     stems = tuple(sys.argv[1:]) or ("screen_all", "edit_all", "held_all")
     todo = list(jobs(stems))
-    n_req = 2 * sum(1 for *_, r in todo if split(r, "")[0])
+    n_req = 2 * sum(1 for _, _, _, r, sk in todo if (not sk) and split(r, "")[0])
     print(f"{len(todo)} replies, up to {n_req} requests (cached ones are free)", flush=True)
     assert n_req <= MAX_REQUESTS, n_req
     out = {s: {} for s in stems}
     done = 0
     with ThreadPoolExecutor(48) as pool:
-        futs = [(stage, key, pool.submit(label, it, rep)) for stage, key, it, rep in todo]
+        futs = [(stage, key, pool.submit(label, it, rep, skipped_lazy=sk)) for stage, key, it, rep, sk in todo]
         for stage, key, f in futs:
             out[stage][key] = f.result()
             done += 1

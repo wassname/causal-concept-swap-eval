@@ -223,3 +223,79 @@ class FusedLegacyPinvContext:
             for key in self.keys:
                 self.A[l][key] = self.A[l][key].index_select(0, keep_t)
                 self.B_T[l][key] = self.B_T[l][key].index_select(0, keep_t)
+
+
+FUSED_RANK1_RULES = ("sign_guarded", "pos_sign_guarded", "microlens_swap")
+
+
+class FusedRank1Context:
+    """Vectorized rank-1 bmm hook context for sign_guarded / pos_sign_guarded / microlens_swap (~3x faster than Python loop)."""
+
+    def __init__(
+        self,
+        row_meta: list[tuple[object, float]],
+        group_specs: dict[object, tuple[dict, int, bool, bool]],
+        layers: list[int],
+        keys: tuple[str, ...],
+        dev: torch.device,
+        *,
+        rule: str,
+        mean_h: dict[int, torch.Tensor] | None = None,
+    ):
+        assert rule in FUSED_RANK1_RULES, f"Unsupported fused rank-1 rule: {rule!r}"
+        B = len(row_meta)
+        self.layers = layers
+        self.keys = keys
+        self.rule = rule
+        self.mean_h = mean_h
+        self.A: dict[int, dict[str, torch.Tensor]] = {}
+        self.B_rem: dict[int, dict[str, torch.Tensor]] = {}
+        self.B_add: dict[int, dict[str, torch.Tensor]] = {}
+        self.B_sum: dict[int, dict[str, torch.Tensor]] = {}
+
+        for l in layers:
+            self.A[l], self.B_rem[l], self.B_add[l], self.B_sum[l] = {}, {}, {}, {}
+            for key in keys:
+                first_pb = next(iter(group_specs.values()))[0][l][key]
+                width = first_pb["V"].shape[0]
+                A_all = torch.zeros((B, width, 1), device=dev, dtype=torch.float32)
+                B_rem_all = torch.zeros((B, 1, width), device=dev, dtype=torch.float32)
+                B_add_all = torch.zeros((B, 1, width), device=dev, dtype=torch.float32)
+                for r, (gkey, alpha) in enumerate(row_meta):
+                    if gkey is None or alpha == 0.0:
+                        continue
+                    basis, _ns, add, remove = group_specs[gkey]
+                    pb = basis[l][key]
+                    a_dir = pb["v_src_dir"]
+                    b_dir = pb["v_tgt_dir"]
+                    A_all[r, :, 0] = a_dir
+                    fa = float(alpha)
+                    if remove:
+                        B_rem_all[r, 0, :] = -fa * a_dir
+                    if add:
+                        B_add_all[r, 0, :] = fa * b_dir
+                self.A[l][key] = A_all
+                self.B_rem[l][key] = B_rem_all
+                self.B_add[l][key] = B_add_all
+                self.B_sum[l][key] = (B_rem_all + B_add_all).contiguous()
+
+    def apply(self, x: torch.Tensor, layer: int, key: str) -> torch.Tensor:
+        xf = x.float()
+        if self.mean_h is not None and key == "resid":
+            xf = xf - self.mean_h[layer].float()
+        proj = torch.bmm(xf, self.A[layer][key])  # [B, T, 1]
+        if self.rule == "sign_guarded":
+            delta = torch.bmm(proj.abs(), self.B_sum[layer][key])
+        elif self.rule == "pos_sign_guarded":
+            delta = torch.bmm(proj.clamp_min(0.0), self.B_sum[layer][key])
+        else:  # microlens_swap
+            delta = torch.bmm(proj, self.B_rem[layer][key]) + torch.bmm(proj.abs(), self.B_add[layer][key])
+        return x + delta.to(x.dtype)
+
+    def compact(self, keep_t: torch.Tensor) -> None:
+        for l in self.layers:
+            for key in self.keys:
+                self.A[l][key] = self.A[l][key].index_select(0, keep_t)
+                self.B_rem[l][key] = self.B_rem[l][key].index_select(0, keep_t)
+                self.B_add[l][key] = self.B_add[l][key].index_select(0, keep_t)
+                self.B_sum[l][key] = self.B_sum[l][key].index_select(0, keep_t)

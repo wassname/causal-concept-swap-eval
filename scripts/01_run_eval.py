@@ -37,8 +37,10 @@ if _SRC_DIR not in sys.path:
     sys.path.insert(0, _SRC_DIR)
 
 from causal_concept_swap.editing import (  # noqa: E402
+    FUSED_RANK1_RULES,
     KNOWN_EDIT_RULES,
     FusedLegacyPinvContext,
+    FusedRank1Context,
     base_lens,
     build_part_basis,
     compute_edit_delta,
@@ -166,6 +168,11 @@ def main() -> None:
     ap.add_argument("--limit", type=int, default=0, help="Optional limit on number of items (for smoke/parity tests)")
     ap.add_argument("--stage", default="curve", help="Output filename prefix (default: curve)")
     ap.add_argument("--no-resume", action="store_true", help="Ignore existing checkpoint JSONL")
+    ap.add_argument(
+        "--lazy-controls",
+        action="store_true",
+        help="Run controls only for (item, draw, alpha) rows where edit did not cleanly stay kept (0.00 pp strict-pass diff)",
+    )
     args = ap.parse_args()
 
     t_start = time.perf_counter()
@@ -184,6 +191,7 @@ def main() -> None:
     plan = json.loads(Path(args.plan).read_text())
     if args.n_samples is not None:
         plan["n_samples"] = int(args.n_samples)
+    lazy_controls = bool(args.lazy_controls or plan.get("lazy_controls", False))
 
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     out_path = OUT_DIR / f"{args.stage}_{args.tag}.json"
@@ -349,7 +357,7 @@ def main() -> None:
             lens_rule = rule_of(lens_name, edit_rule)
             mh = lens_mean_h(lens_name)
 
-            if isinstance(ctx, FusedLegacyPinvContext):
+            if isinstance(ctx, (FusedLegacyPinvContext, FusedRank1Context)):
                 for l in layers_for(lens_name):
                     blk = model.model.layers[l]
                     if resid_mode:
@@ -435,20 +443,31 @@ def main() -> None:
 
             if lens_name and row_meta is not None:
                 lens_rule = rule_of(lens_name, edit_rule)
-                if lens_rule == "legacy_pinv" and edit_norm_cap is None:
+                if edit_norm_cap is None and (lens_rule == "legacy_pinv" or lens_rule in FUSED_RANK1_RULES):
                     bname = base_lens(lens_name)
                     part = part_of(lens_name)
                     hkeys = ("resid",) if is_resid_lens(bname) else tuple(
                         k for k in ("mlp", "attn") if part in (None, k)
                     )
-                    ctx = FusedLegacyPinvContext(
-                        row_meta,
-                        group_specs,
-                        layers_for(lens_name),
-                        hkeys,
-                        dev,
-                        mean_h=lens_mean_h(lens_name),
-                    )
+                    if lens_rule == "legacy_pinv":
+                        ctx = FusedLegacyPinvContext(
+                            row_meta,
+                            group_specs,
+                            layers_for(lens_name),
+                            hkeys,
+                            dev,
+                            mean_h=lens_mean_h(lens_name),
+                        )
+                    else:
+                        ctx = FusedRank1Context(
+                            row_meta,
+                            group_specs,
+                            layers_for(lens_name),
+                            hkeys,
+                            dev,
+                            rule=lens_rule,
+                            mean_h=lens_mean_h(lens_name),
+                        )
                 else:
                     ctx = CompactHookContext(row_meta, group_specs, dev)
             else:
@@ -497,7 +516,7 @@ def main() -> None:
                             active_orig = [active_orig[i] for i in keep]
                             finished = [False] * len(keep)
                             if ctx is not None:
-                                if isinstance(ctx, FusedLegacyPinvContext):
+                                if isinstance(ctx, (FusedLegacyPinvContext, FusedRank1Context)):
                                     ctx.compact(keep_t)
                                 else:
                                     ctx.compact(keep)
@@ -700,11 +719,9 @@ def main() -> None:
                     nA = len(alphas)
                     R_one = len(methods) * nA
 
-                    edit_prompts: list[list[int]] = []
-                    row_meta: list[tuple[object, float]] = []
+                    # 2. Held edits per lens (batched across mode_items; supports --lazy-controls!)
+                    item_by_name = {it["name"]: it for it in mode_items}
                     group_specs: dict[object, tuple[dict, int, bool, bool]] = {}
-                    row_index_map: list[tuple[str, int, str, float]] = []
-
                     for it in mode_items:
                         src_ids = [tid(t) for t in it["src"]]
                         tgt_ids = [tid(t) for t in it["tgt"]]
@@ -715,60 +732,11 @@ def main() -> None:
                             "ctrl_random": (rand_src, table_id, True, True),
                             "add_only": (src_ids, tgt_ids[0], True, False),
                         }
-                        p = prompt_ids_by_item[it["name"]]
                         for m in methods:
                             s_ids, t_id, add, remove = specs[m]
                             gkey = (it["name"], m)
                             group_specs[gkey] = (build_lens_basis_gpu(lens, s_ids, t_id), len(s_ids), add, remove)
-                        for s in range(n_samples):
-                            for m in methods:
-                                gkey = (it["name"], m)
-                                for a in alphas:
-                                    edit_prompts.append(p)
-                                    row_meta.append((gkey, float(a)))
-                                    row_index_map.append((it["name"], s, m, float(a)))
 
-                    lens_seed = (
-                        zlib.crc32(f"{mode_items[0]['name']}|{mode}|{lens}".encode()) & 0x7FFFFFFF
-                        if do_sample
-                        else None
-                    )
-                    edit_rows, edit_first_all = generate_batched(
-                        edit_prompts,
-                        new_tokens_cfg[mode],
-                        lens_name=lens,
-                        row_meta=row_meta,
-                        group_specs=group_specs,
-                        sample=do_sample,
-                        temp=sample_temp,
-                        top_p=sample_top_p,
-                        seed=lens_seed,
-                    )
-
-                    # Force-cut any edited rows that hit limit without </think>
-                    edit_forced: dict[int, str] = {}
-                    if do_force and mode == "on":
-                        ks = [
-                            k for k, r in enumerate(edit_rows)
-                            if len(r) >= new_tokens_cfg[mode] and "</think>" not in text(r)
-                        ]
-                        if ks:
-                            fc_prompts = [edit_prompts[k] + edit_rows[k] + force_ids for k in ks]
-                            fc_meta = [row_meta[k] for k in ks]
-                            fc_out, _ = generate_batched(
-                                fc_prompts,
-                                FORCE_TOKENS,
-                                lens_name=lens,
-                                row_meta=fc_meta,
-                                group_specs=group_specs,
-                                sample=False,
-                                cap_batch_rows=8,
-                            )
-                            for k, o in zip(ks, fc_out):
-                                edit_forced[k] = text(edit_rows[k] + force_ids + o)
-                            total_forced_cuts += len(ks)
-
-                    # Unpack into exact curve_*.json schema
                     for it in mode_items:
                         rec = recs[it["name"]]
                         for s in range(n_samples):
@@ -776,17 +744,115 @@ def main() -> None:
                             rec["edits"][mode][lkey] = {m: {} for m in methods}
                         rec["follow_up"][mode][lens] = {str(a): "" for a in alphas}
 
-                    for k, (iname, s, m, a) in enumerate(row_index_map):
-                        clean_first = clean_first_by_item[iname]
-                        kl = float((clean_first.exp() * (clean_first - edit_first_all[k])).sum())
-                        lkey = f"{lens}:s{s}" if n_samples > 1 else lens
-                        recs[iname]["edits"][mode][lkey][m][str(a)] = {
-                            "reply": edit_forced.get(k, text(edit_rows[k])),
-                            "forced": k in edit_forced,
-                            "n_tokens": len(edit_rows[k]),
-                            "kl_first": round(kl, 3),
-                            "top1_first": tok.decode([int(edit_first_all[k].argmax())]),
-                        }
+                    def _run_rows(
+                        sub_prompts: list[list[int]],
+                        sub_meta: list[tuple[object, float]],
+                        sub_idx: list[tuple[str, int, str, float]],
+                        seed_tag: str,
+                    ) -> None:
+                        if not sub_prompts:
+                            return
+                        sub_seed = (
+                            zlib.crc32(f"{mode_items[0]['name']}|{mode}|{lens}|{seed_tag}".encode()) & 0x7FFFFFFF
+                            if do_sample
+                            else None
+                        )
+                        sub_rows, sub_first_all = generate_batched(
+                            sub_prompts,
+                            new_tokens_cfg[mode],
+                            lens_name=lens,
+                            row_meta=sub_meta,
+                            group_specs=group_specs,
+                            sample=do_sample,
+                            temp=sample_temp,
+                            top_p=sample_top_p,
+                            seed=sub_seed,
+                        )
+                        sub_forced: dict[int, str] = {}
+                        if do_force and mode == "on":
+                            ks = [
+                                k for k, r in enumerate(sub_rows)
+                                if len(r) >= new_tokens_cfg[mode] and "</think>" not in text(r)
+                            ]
+                            if ks:
+                                fc_prompts = [sub_prompts[k] + sub_rows[k] + force_ids for k in ks]
+                                fc_meta = [sub_meta[k] for k in ks]
+                                fc_out, _ = generate_batched(
+                                    fc_prompts,
+                                    FORCE_TOKENS,
+                                    lens_name=lens,
+                                    row_meta=fc_meta,
+                                    group_specs=group_specs,
+                                    sample=False,
+                                    cap_batch_rows=8,
+                                )
+                                for k, o in zip(ks, fc_out):
+                                    sub_forced[k] = text(sub_rows[k] + force_ids + o)
+                                nonlocal total_forced_cuts
+                                total_forced_cuts += len(ks)
+                        for k, (iname, s, m, a) in enumerate(sub_idx):
+                            clean_first = clean_first_by_item[iname]
+                            kl = float((clean_first.exp() * (clean_first - sub_first_all[k])).sum())
+                            lkey = f"{lens}:s{s}" if n_samples > 1 else lens
+                            recs[iname]["edits"][mode][lkey][m][str(a)] = {
+                                "reply": sub_forced.get(k, text(sub_rows[k])),
+                                "forced": k in sub_forced,
+                                "n_tokens": len(sub_rows[k]),
+                                "kl_first": round(kl, 3),
+                                "top1_first": tok.decode([int(sub_first_all[k].argmax())]),
+                            }
+
+                    ctrl_methods = [m for m in methods if m != "edit"]
+                    total_rows_run = 0
+                    if lazy_controls and "edit" in methods and ctrl_methods:
+                        ep, em, ei = [], [], []
+                        for it in mode_items:
+                            p = prompt_ids_by_item[it["name"]]
+                            for s in range(n_samples):
+                                for a in alphas:
+                                    ep.append(p)
+                                    em.append(((it["name"], "edit"), float(a)))
+                                    ei.append((it["name"], s, "edit", float(a)))
+                        _run_rows(ep, em, ei, "edit")
+                        total_rows_run += len(ep)
+
+                        cp, cm_meta, ci = [], [], []
+                        for iname, s, _m, a in ei:
+                            lkey = f"{lens}:s{s}" if n_samples > 1 else lens
+                            erep = recs[iname]["edits"][mode][lkey]["edit"][str(a)]["reply"]
+                            if uc.needs_controls(erep, item_by_name[iname]):
+                                p = prompt_ids_by_item[iname]
+                                for cm in ctrl_methods:
+                                    cp.append(p)
+                                    cm_meta.append(((iname, cm), a))
+                                    ci.append((iname, s, cm, a))
+                            else:
+                                for cm in ctrl_methods:
+                                    recs[iname]["edits"][mode][lkey][cm][str(a)] = {
+                                        "reply": "",
+                                        "forced": False,
+                                        "n_tokens": 0,
+                                        "kl_first": 0.0,
+                                        "top1_first": "",
+                                        "skipped_lazy": True,
+                                    }
+                        _run_rows(cp, cm_meta, ci, "ctrls")
+                        total_rows_run += len(cp)
+                    else:
+                        edit_prompts: list[list[int]] = []
+                        row_meta: list[tuple[object, float]] = []
+                        row_index_map: list[tuple[str, int, str, float]] = []
+                        for it in mode_items:
+                            p = prompt_ids_by_item[it["name"]]
+                            for s in range(n_samples):
+                                for m in methods:
+                                    gkey = (it["name"], m)
+                                    for a in alphas:
+                                        edit_prompts.append(p)
+                                        row_meta.append((gkey, float(a)))
+                                        row_index_map.append((it["name"], s, m, float(a)))
+                        _run_rows(edit_prompts, row_meta, row_index_map, "all")
+                        total_rows_run = len(edit_prompts)
 
                     # Release per-batch GPU bases
                     del group_specs
@@ -794,7 +860,7 @@ def main() -> None:
                     dt_l = time.perf_counter() - t_lens
                     tok_l = total_gen_tokens - tok_lens_before
                     print(
-                        f"  batch {g_idx // ppb + 1} lens={lens:12s} rows={len(edit_prompts):3d} | "
+                        f"  batch {g_idx // ppb + 1} lens={lens:12s} rows={total_rows_run:3d} | "
                         f"{dt_l:.1f}s | {tok_l / max(dt_l, 1e-6):.0f} tok/s | "
                         f"peak {torch.cuda.max_memory_allocated() / (1024**3):.2f} GB",
                         flush=True,
