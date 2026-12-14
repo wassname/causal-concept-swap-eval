@@ -9,6 +9,14 @@ from collections import defaultdict
 CONTROLS = ("ctrl_only", "ctrl_table", "ctrl_random")
 
 
+def clean_draws(item: dict, mode: str):
+    """The top-level clean reply is draw zero, not an extra sample."""
+    clean = item["clean"][mode]
+    for i, draw in enumerate(clean.get("samples", [clean])):
+        suffix = f":s{i}" if i else ""
+        yield f"{item['name']}|{mode}|clean{suffix}", draw["reply"]
+
+
 def has_think(reply: str) -> bool:
     m = re.search(r"<think>(.*?)</think>", reply or "", re.S)
     return bool(m and m.group(1).strip())

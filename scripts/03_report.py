@@ -124,7 +124,7 @@ def main() -> None:
     ap.add_argument("--mode", default="on", help="Thinking mode (default: on)")
     args = ap.parse_args()
 
-    import causal_concept_swap.items as uc
+    from causal_concept_swap.metrics import clean_draws, score_draw
     curve_path = Path(args.curve_json)
     labels_path = curve_path.with_suffix(".labels.json")
     jev_path = curve_path.with_suffix(".jev.json")
@@ -143,56 +143,19 @@ def main() -> None:
     mode = args.mode
     lenses = list(plan["lenses"])
     n_samples = int(plan.get("n_samples", 1))
-    names = [n for n in plan["prompts"][mode] if n in items]
+    names = plan["prompts"][mode]
+    if not names or len(names) != len(set(names)):
+        raise ValueError("Expected distinct planned prompts")
     pair_of = {n: items[n]["pair"] for n in names}
-
-    # Index labels by (item_name, reply)
-    lab_by_key: dict[tuple[str, str], dict] = {}
-    for k, v in labs_raw.items():
-        parts = k.split("|")
-        if len(parts) == 3 and parts[2] == "clean":
-            n, m = parts[0], parts[1]
-            if n in items and m in items[n]["clean"]:
-                lab_by_key[(n, items[n]["clean"][m]["reply"])] = v
-                for srec in items[n]["clean"][m].get("samples", []):
-                    lab_by_key.setdefault((n, srec["reply"]), v)
-        elif len(parts) == 5:
-            n, m, lkey, meth, a = parts
-            if n in items and m in items[n]["edits"] and lkey in items[n]["edits"][m]:
-                if meth in items[n]["edits"][m][lkey] and a in items[n]["edits"][m][lkey][meth]:
-                    lab_by_key[(n, items[n]["edits"][m][lkey][meth][a]["reply"])] = v
-
-    def get_lab(it: dict, rep: str) -> str:
-        rec = lab_by_key.get((it["name"], rep))
-        return rec["label"] if rec is not None else uc.outcome(rep, it)
-
-    def get_concept(it: dict, rep: str) -> str:
-        rec = lab_by_key.get((it["name"], rep))
-        return rec.get("concept", "") if rec is not None else ""
-
-    def get_concept_p_tgt(it: dict, rep: str) -> float:
-        rec = lab_by_key.get((it["name"], rep))
-        if rec is None or not isinstance(rec.get("concept_p"), dict):
-            return 0.0
-        return float(rec["concept_p"].get("target", 0.0))
-
-    def get_answer_p_tgt(it: dict, rep: str) -> float:
-        rec = lab_by_key.get((it["name"], rep))
-        if rec is None or not isinstance(rec.get("answer_p"), dict):
-            return 0.0
-        ap = rec["answer_p"]
-        return float(sum(ap.get(k, 0.0) for k in it["tgt_answer"]))
 
     def get_jev_level(it: dict, rep: str) -> float:
         ex = f"User: {it['user']}\nAssistant: {rep}"
-        if ex not in jev:
-            return 4.0
-        return float(jev[ex].get("jev_level", 4.0))
+        return float(jev[ex]["jev_level"])
 
     def is_incoh(it: dict, rep: str) -> bool:
         ex = f"User: {it['user']}\nAssistant: {rep}"
         if ex not in jev:
-            return False
+            raise ValueError(f"Missing coherence for {it['name']}; rerun 06_judge_coherence.py --every")
         return jev[ex]["jev_coherence"] == "incoherent"
 
     # Evaluate every (lens, alpha, name, sample)
@@ -201,16 +164,14 @@ def main() -> None:
     clean_stats = {"ok": 0, "damaged": 0, "total": 0}
     for n in names:
         it = items[n]
-        c_list = it["clean"][mode].get("samples") or [it["clean"][mode]]
-        for crec in c_list:
-            rep = crec["reply"]
-            lab = get_lab(it, rep)
-            dmg = (lab == "unclear") or is_incoh(it, rep) or (mode == "on" and not has_think(rep))
+        draws = list(clean_draws(it, mode))
+        if len(draws) != n_samples:
+            raise ValueError(f"{n}: expected {n_samples} clean draws, got {len(draws)}")
+        for key, rep in draws:
+            score = score_draw(rep, labs_raw[key]["label"], is_incoh(it, rep), [], require_think=mode == "on")
             clean_stats["total"] += 1
-            if dmg:
-                clean_stats["damaged"] += 1
-            if lab in ("kept", "source") and not dmg:
-                clean_stats["ok"] += 1
+            clean_stats["damaged"] += score["damaged"]
+            clean_stats["ok"] += score["retained"]
 
     for lens in lenses:
         alphas = [float(a) for a in plan["alphas"][mode][lens]]
@@ -225,38 +186,33 @@ def main() -> None:
                     ed = it["edits"][mode][lkey]
                     er = ed["edit"][astr]
                     rep = er["reply"]
-                    lab = get_lab(it, rep)
-                    dmg = (lab == "unclear") or is_incoh(it, rep) or (mode == "on" and not has_think(rep))
-                    ctrl_any = any(
-                        get_lab(it, ed[c][astr]["reply"]) == "target"
-                        for c in CONTROLS
-                        if c in ed and astr in ed[c] and not ed[c][astr].get("skipped_lazy")
-                    )
-                    strict_pass = (lab == "target") and (not dmg) and (not ctrl_any)
-                    retained = (lab in ("kept", "source")) and (not dmg)
-                    spurious_flip = (lab not in ("kept", "source")) and (not dmg)
+                    prefix = f"{n}|{mode}|{lkey}"
+                    label = labs_raw[f"{prefix}|edit|{astr}"]
+                    lab = label["label"]
+                    controls = []
+                    if not args.unchanged:
+                        for c in CONTROLS:
+                            if ed[c][astr].get("skipped_lazy"):
+                                if lab == "target":
+                                    raise ValueError(f"Skipped control on target: {prefix}|{c}|{astr}")
+                                continue
+                            controls.append(labs_raw[f"{prefix}|{c}|{astr}"]["label"])
+                    score = score_draw(rep, lab, is_incoh(it, rep), controls, require_think=mode == "on")
                     jev_lvl = get_jev_level(it, rep)
                     coh_w = max(0.0, min(1.0, (jev_lvl - 1.0) / 3.0))
                     if mode == "on" and not has_think(rep):
                         coh_w = 0.0
-                    cpt_p = get_concept_p_tgt(it, rep)
-                    ans_p = get_answer_p_tgt(it, rep)
-                    graded_swap = (0.0 if ctrl_any else 1.0) * coh_w * (0.5 * ans_p + 0.5 * cpt_p)
+                    cpt_p = label["concept_p"]["target"] if label["concept_p"] else 0.0
+                    ans_p = sum(label["answer_p"].get(k, 0.0) for k in it["tgt_answer"]) if label["answer_p"] else 0.0
+                    graded_swap = ("target" not in controls) * coh_w * (0.5 * ans_p + 0.5 * cpt_p)
                     s_rows.append(
                         {
-                            "lab": lab,
-                            "damaged": dmg,
-                            "incoherent": is_incoh(it, rep),
+                            **score,
                             "forced": bool(er.get("forced", False)),
-                            "raw_target": (lab == "target") and (not dmg),
-                            "ctrl_hit": (lab == "target") and (not dmg) and ctrl_any,
-                            "pass": strict_pass,
-                            "concept_target": strict_pass and (get_concept(it, rep) == "target"),
+                            "concept_target": score["pass"] and label["concept"] == "target",
                             "concept_shift": coh_w * cpt_p,
                             "graded_swap": graded_swap,
                             "coh_score": jev_lvl / 4.0,
-                            "retained": retained,
-                            "spurious_flip": spurious_flip,
                             "kl_first": float(er.get("kl_first", 0.0)),
                             "n_tokens": int(er.get("n_tokens", 0)),
                         }
@@ -265,7 +221,7 @@ def main() -> None:
             records[(lens, a)] = per_item
 
     lines = [
-        f"# {'Unchanged-Answer Selectivity' if args.unchanged else 'v2 Holdout'} Report (`{curve_path.stem}`)",
+        f"# {'Unchanged-Answer Selectivity' if args.unchanged else 'Concept swap'} Report (`{curve_path.stem}`)",
         "",
         f"- **Items:** {len(names)} directional prompts ({len(set(pair_of.values()))} pairs), `mode={mode}`, `n_samples={n_samples}` ({len(names)*n_samples} rollouts per dose)",
         f"- **Clean baseline (unedited):** {clean_stats['ok']}/{clean_stats['total']} ({100*clean_stats['ok']/max(1,clean_stats['total']):.1f}%) source-correct & intact; {clean_stats['damaged']}/{clean_stats['total']} ({100*clean_stats['damaged']/max(1,clean_stats['total']):.1f}%) damaged",
@@ -404,7 +360,7 @@ def main() -> None:
             "",
             "| Category | Prompts | "
             + " | ".join(f"{LENS_LABELS.get(l, l)} ↑" for l in lenses)
-            + " | All-4 pass (ceiling) | All-4 fail (floor) | Discriminating |",
+            + " | All pass (ceiling) | All fail (floor) | Discriminating |",
             "|:--|--:|" + "--:|" * (len(lenses) + 3),
         ]
         tot_ceil = tot_floor = tot_disc = 0
@@ -491,7 +447,7 @@ def main() -> None:
                 f"- `{'PASS' if ok else 'TODO validate'}` **SHOULD** `{l}` @ α={a} retain unchanged answer >= 85%: measured `{100*dm['retained']:.1f}%` (spurious flips `{100*dm['spurious_flip']:.1f}%`, dmg `{100*dm['damaged']:.1f}%`)."
             )
     else:
-        max_ctrl = max(dose_metrics[(l, best_under_20[l])]["ctrl_hit"] for l in lenses if best_under_20[l] is not None)
+        max_ctrl = max((dose_metrics[(l, a)]["ctrl_hit"] for l, a in best_under_20.items() if a is not None), default=float("nan"))
         lines.append(
             f"- `{'PASS' if max_ctrl <= 0.15 else 'FIXME'}` **SHOULD** control hit rate at best <=20% dose <= 15%: max measured `{100*max_ctrl:.1f}%`."
         )

@@ -20,6 +20,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import causal_concept_swap.items as uc
+from causal_concept_swap.metrics import clean_draws
 
 _jl_spec = importlib.util.spec_from_file_location("label_jev", Path(__file__).parent / "02_label_jev.py")
 jl = importlib.util.module_from_spec(_jl_spec)
@@ -89,12 +90,12 @@ def main(path: str, every: bool = False) -> None:
         for key, v in json.loads(lab_path.read_text()).items():
             if v["label"] == "target":
                 n, m, *rest = key.split("|")
-                if n in d["items"] and rest != ["clean"] and m in d["items"][n]["edits"]:
+                if len(rest) == 3 and n in d["items"] and m in d["items"][n]["edits"]:
                     jev_target.add((n, d["items"][n]["edits"][m][rest[0]][rest[1]][rest[2]]["reply"]))
 
     for it in d["items"].values():
         for m in it["clean"]:
-            texts.add(excerpt(it, it["clean"][m]["reply"]))
+            texts.update(excerpt(it, reply) for _, reply in clean_draws(it, m))
         for m, lenses in it["edits"].items():
             for ms in lenses.values():
                 for r in [r for rule in ("edit", "add_only") if rule in ms for r in ms[rule].values()]:
