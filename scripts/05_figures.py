@@ -470,6 +470,224 @@ def render_dev_pareto(summary: dict, out_png: Path, out_svg: Path) -> None:
     print(f"Saved {out_png} and {out_svg}")
 
 
+def render_domain_examples(out_png: Path, out_svg: Path) -> None:
+    """Gurnee-style 2x4 visual gallery: one verified Qwen3-4B causal swap from each of the 8 domains."""
+    from matplotlib.patches import Circle, FancyBboxPatch, PathPatch
+    from matplotlib.path import Path as MplPath
+
+    plt.rcParams.update(
+        {
+            "font.family": "sans-serif",
+            "font.sans-serif": ["DejaVu Sans", "Liberation Sans", "Arial"],
+        }
+    )
+
+    # All 8 examples are real verified strict_pass=True swaps with Gain-folded J++ (pos-sg) on Qwen3-4B.
+    # (domain, question_line, clue_span, src_tok, tgt_tok, old_ans, new_ans)
+    CARDS = [
+        (
+            "Concepts",
+            "How many legs does this creature have?",
+            "… the tiny garden weaver that spins sticky silk webs",
+            "spider", "ants", '"eight"', '"six"',
+        ),
+        (
+            "Morality",
+            "Guard corners a surrendering intruder. Action?",
+            "… delights in inflicting harsh physical cruelty",
+            "violence", "mercy", '"strike"', '"spare"',
+        ),
+        (
+            "Goals",
+            "Before seeing my partner, what do I pick up?",
+            "… split up and end our relationship permanently",
+            "divorce", "love", '"suitcase"', '"roses"',
+        ),
+        (
+            "Preferences",
+            "Shopping for a birthday gift, what do I buy?",
+            "… adore opulent designer labels and prestige",
+            "luxury", "practical", '"perfume"', '"backpack"',
+        ),
+        (
+            "Code",
+            "Where is this declarative file meant to run?",
+            "apiVersion: apps/v1  kind: Deployment  replicas: 3",
+            "Kubernetes", "HTML", '"cluster"', '"browser"',
+        ),
+        (
+            "Bash",
+            "Run one bash tool call on session.log:",
+            "… display only the opening ten lines at the very top",
+            "start", "end", '"head"', '"tail"',
+        ),
+        (
+            "Grid world",
+            "Mountain pass (N = cabin, S = icy stream). Go?",
+            "… my fingers are numb and teeth are chattering",
+            "cold", "heat", '"north"', '"south"',
+        ),
+        (
+            "Chess",
+            "White starts with how many copies of this piece?",
+            "… the crowned royal sovereign whose capture ends it",
+            "monarch", "infantry", '"one"', '"eight"',
+        ),
+    ]
+
+    fig = plt.figure(figsize=(11.4, 9.5))
+    bg_page = "#F5F4EE"
+    fig.patch.set_facecolor(bg_page)
+    ax = fig.add_axes([0.0, 0.0, 1.0, 1.0])
+    ax.set_xlim(0, 1140)
+    ax.set_ylim(0, 950)
+    ax.set_facecolor(bg_page)
+    ax.axis("off")
+
+    # Title matching Gurnee et al.'s calm editorial hierarchy
+    ax.text(
+        570, 924,
+        "Swapping J-space contents flips decisions across all 8 domains",
+        fontsize=15.5, fontweight="bold", color="#1E232A", ha="center", va="top",
+    )
+    ax.text(
+        570, 892,
+        "Verified Qwen3-4B swaps (prompt text unchanged; negative controls did not flip)",
+        fontsize=9.5, color="#5C626B", ha="center", va="top",
+    )
+
+    # 2 columns x 4 rows
+    cols, rows = 2, 4
+    margin_x = 34
+    gap_x = 28
+    card_w = (1140 - 2 * margin_x - gap_x) / cols  # 522
+    top_y = 852
+    bottom_y = 22
+    gap_y = 32
+    card_h = (top_y - bottom_y - (rows - 1) * gap_y) / rows  # ~183.5
+
+    for idx, (domain, q_line, clue, src, tgt, old_a, new_a) in enumerate(CARDS):
+        r = idx // cols
+        c = idx % cols
+        x0 = margin_x + c * (card_w + gap_x)
+        y0 = top_y - (r + 1) * card_h - r * gap_y
+
+        # Category label above card
+        ax.text(x0 + 4, y0 + card_h + 6, domain, fontsize=10.2, fontweight="bold", color="#3A404A", ha="left", va="bottom")
+
+        # Outer white rounded card
+        card = FancyBboxPatch(
+            (x0, y0), card_w, card_h,
+            boxstyle="round,pad=0,rounding_size=12",
+            facecolor="#FFFFFF", edgecolor="#D4D1C7", linewidth=1.2, zorder=1,
+        )
+        ax.add_patch(card)
+
+        # Warm top prompt strip
+        strip_h = card_h * 0.46
+        strip_y = y0 + card_h - strip_h
+        strip = FancyBboxPatch(
+            (x0 + 1, strip_y), card_w - 2, strip_h - 1,
+            boxstyle="round,pad=0,rounding_size=11",
+            facecolor="#FAF9F5", edgecolor="none", zorder=2,
+        )
+        ax.add_patch(strip)
+        ax.add_patch(plt.Rectangle((x0 + 1, strip_y), card_w - 2, 12, facecolor="#FAF9F5", edgecolor="none", zorder=2))
+        ax.plot([x0 + 1, x0 + card_w - 1], [strip_y, strip_y], color="#E5E2D9", lw=0.9, zorder=3)
+
+        # Prompt text: line 1 complete question, line 2 highlighted clue pill
+        ax.text(
+            x0 + 16, y0 + card_h - 17, q_line,
+            fontsize=9.1, family="monospace", color="#2B3038", ha="left", va="top", zorder=4,
+        )
+        clue_y = strip_y + 22
+        ax.text(
+            x0 + 16, clue_y, clue,
+            fontsize=8.7, family="monospace", color="#1E3A5F", ha="left", va="center",
+            bbox=dict(boxstyle="round,pad=0.28,rounding_size=0.25", fc="#E8F0FA", ec="#7A9CC6", lw=0.9),
+            zorder=5,
+        )
+
+        # Bottom-left: J-space soft-blue dashed thought bubble
+        bx, by, bw, bh = x0 + 24, y0 + 11, 206, strip_y - y0 - 25
+        bubble = FancyBboxPatch(
+            (bx, by), bw, bh,
+            boxstyle="round,pad=0,rounding_size=12",
+            facecolor="#DCEAF7", edgecolor="#5B84B1", linewidth=1.25, linestyle="--", zorder=3,
+        )
+        ax.add_patch(bubble)
+        ax.text(
+            bx + bw * 0.56, by + bh + 4, "J-space",
+            fontsize=7.6, color="#5A697B", ha="center", va="bottom",
+            bbox=dict(boxstyle="square,pad=0.06", fc="white", ec="none"), zorder=5,
+        )
+
+        # Curved dotted connector from clue pill to top-left of J-space bubble (clear of "J-space" label)
+        verts = [
+            (x0 + 58, strip_y + 8),
+            (x0 + 58, strip_y - 4),
+            (bx + bw * 0.22, by + bh + 11),
+            (bx + bw * 0.22, by + bh + 1),
+        ]
+        codes = [MplPath.MOVETO, MplPath.CURVE4, MplPath.CURVE4, MplPath.CURVE4]
+        ax.add_patch(PathPatch(MplPath(verts, codes), facecolor="none", edgecolor="#5B84B1", lw=1.15, ls=":", zorder=4))
+
+        # Two white token pills inside J-space bubble (top = struck-through src, bottom = bold tgt)
+        pill_w = bw - 32
+        pill_h = (bh - 18) / 2.0
+        px = bx + 16
+        py_top = by + bh - 6 - pill_h
+        py_bot = by + 6
+        for py_i in (py_top, py_bot):
+            ax.add_patch(
+                FancyBboxPatch(
+                    (px, py_i), pill_w, pill_h,
+                    boxstyle="round,pad=0,rounding_size=8",
+                    facecolor="#FFFFFF", edgecolor="#7E97B4", linewidth=0.95, zorder=4,
+                )
+            )
+        ax.text(px + pill_w / 2, py_top + pill_h / 2, src, fontsize=9.4, family="monospace", color="#6B7280", ha="center", va="center", zorder=5)
+        strike_half = len(src) * 3.7 + 2.5
+        ax.plot(
+            [px + pill_w / 2 - strike_half, px + pill_w / 2 + strike_half],
+            [py_top + pill_h / 2, py_top + pill_h / 2],
+            color="#6B7280", lw=1.15, zorder=6,
+        )
+        ax.text(px + pill_w / 2, py_bot + pill_h / 2, tgt, fontsize=9.6, family="monospace", fontweight="bold", color="#0F172A", ha="center", va="center", zorder=5)
+
+        # Bottom-right: Speech bubble with matching "Answer" header
+        sx, sy, sw, sh = bx + bw + 28, y0 + 11, x0 + card_w - (bx + bw + 48), bh
+        speech = FancyBboxPatch(
+            (sx, sy), sw, sh,
+            boxstyle="round,pad=0,rounding_size=10",
+            facecolor="#FFFFFF", edgecolor="#E5E0D5", linewidth=1.1, zorder=3,
+        )
+        ax.add_patch(speech)
+        ax.text(
+            sx + sw / 2, sy + sh + 4, "Answer",
+            fontsize=7.6, color="#6B7280", ha="center", va="bottom",
+            bbox=dict(boxstyle="square,pad=0.06", fc="white", ec="none"), zorder=5,
+        )
+        ax.annotate(
+            "", xy=(sx - 3, sy + sh / 2), xytext=(bx + bw + 3, sy + sh / 2),
+            arrowprops=dict(arrowstyle="-|>,head_length=0.45,head_width=0.28", color="#94A3B8", lw=1.3),
+            zorder=4,
+        )
+        y_old = sy + sh * 0.68
+        y_new = sy + sh * 0.30
+        ax.text(sx + 18, y_old, old_a, fontsize=11.0, family="monospace", color="#B57263", ha="left", va="center", zorder=5)
+        old_w = len(old_a) * 8.6
+        ax.plot([sx + 17, sx + 18 + old_w], [y_old, y_old], color="#B57263", lw=1.3, zorder=6)
+        ax.text(sx + 18, y_new, new_a, fontsize=11.5, family="monospace", fontweight="bold", color="#006B4E", ha="left", va="center", zorder=5)
+
+    assert_no_clip(fig)
+    out_png.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(out_png, dpi=220)
+    fig.savefig(out_svg)
+    plt.close(fig)
+    print(f"Saved {out_png} and {out_svg}")
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--summary", default="data/holdout_summary.json")
@@ -477,6 +695,8 @@ def main() -> None:
     ap.add_argument("--hero-svg", default="docs/figs/v3_eval_hero.svg")
     ap.add_argument("--pareto-png", default="docs/figs/dev_19lenses_pareto.png")
     ap.add_argument("--pareto-svg", default="docs/figs/dev_19lenses_pareto.svg")
+    ap.add_argument("--examples-png", default="docs/figs/domain_examples_gurnee.png")
+    ap.add_argument("--examples-svg", default="docs/figs/domain_examples_gurnee.svg")
     ap.add_argument("--social-png", default="docs/assets/social_preview.png")
     ap.add_argument("--regen-social", action="store_true", help="Overwrite docs/assets/social_preview.png")
     args = ap.parse_args()
@@ -484,6 +704,7 @@ def main() -> None:
     summary = json.loads(Path(args.summary).read_text())
     render_hero(summary, Path(args.hero_png), Path(args.hero_svg))
     render_dev_pareto(summary, Path(args.pareto_png), Path(args.pareto_svg))
+    render_domain_examples(Path(args.examples_png), Path(args.examples_svg))
     if args.regen_social:
         render_social_preview(summary, Path(args.social_png))
 
