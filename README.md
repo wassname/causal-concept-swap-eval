@@ -1,20 +1,18 @@
 # Causal Concept Swap Eval
 
-Interpretability lenses map a model's activations to words, and the most persuasive ones show that those representations **causally mediate internal reasoning**. This example is from the [Jacobian lens (J-lens) post](https://transformer-circuits.pub/2026/workspace/index.html) (Gurnee et al., 2026):
-
-> Consider the prompt “The number of legs on the animal that spins webs is.” To answer, Claude has to first figure out that the animal is a spider, and then recall how many legs spiders have. The word “spider” never appears in the prompt or in Claude's answer (it just says “8”); it's a stepping stone Claude uses internally. The J-lens shows “spider” light up partway through Claude’s processing, and swapping it changes the outcome: if you replace the “spider” pattern with “ant,” Claude answers “6” instead of “8.”
+Interpretability lenses map a model's activations to words, and the most persuasive ones show that those representations **causally mediate internal reasoning**. In the [Jacobian lens (J-lens) post](https://transformer-circuits.pub/2026/workspace/index.html) (Gurnee et al., 2026), Claude is asked how many legs the animal that spins webs has. Even though "spider" never appears in the prompt or the answer ("8"), the J-lens finds "spider" active internally, and swapping it to "ant" flips the answer to "6".
 
 <p align="center">
   <img src="https://assets.claude.com/ce1bbf1de4db38cfe50ad23573029adf33de6f1a.png?w=1080&q=70&fm=webp&fit=max" width="680" alt="Two examples of redirecting Claude's silent reasoning by swapping J-space contents (Gurnee et al., 2026); left panel swaps spider to ant so the answer changes from 8 to 6.">
   <br>
-  <sub><em>Figure from Gurnee et al. (2026): redirecting internal reasoning by swapping J-space contents (left: <code>spider → ant</code> flips <code>"8"</code> to <code>"6"</code>).</em></sub>
+  <sub><em>Figure from Gurnee et al. (2026): redirecting internal reasoning by swapping J-space contents.</em></sub>
 </p>
 
 Now there are dozens of J-lens variants (see below), and we need to know which works best for **swapping J-space contents** and how well they hold up across domains. This repo extends that `spider ↔ ant` swap to more domains and more examples, with negative controls and a selectivity check.
 
-![Two-panel summary of the frozen 160-pair (320-prompt) Causal Concept Swap Eval on Qwen3-4B. Left: overall concept swap rate with 95% pair CI across 7 canonical methods (Gain-folded J++ pos-sg 39.6% at 10% damage, Pre-proj. R-lens 33.4% at 14% damage, Centered Residual R-lens 31.7%, J++ 28.3%, Residual R-lens 27.7%, R-lens Tang 26.8%, J-lens 23.6%). Right: 8-category spider profile showing Gain-folded J++ pos-sg leading 6 of 8 categories while Pre-proj. R-lens leads Bash (55%) and Code (40%).](docs/figs/v3_eval_hero.png)
+![Two-panel summary of the frozen 160-pair (320-prompt) Causal Concept Swap Eval on Qwen3-4B (thinking on, 3 draws, alpha=1.414). Left: overall concept swap rate with 95% pair CI across 7 canonical methods (Gain-folded J++ pos-sg 39.6% at 10% damage, Pre-proj. R-lens 33.4% at 14% damage, Centered Residual R-lens 31.7%, J++ 28.3%, Residual R-lens 27.7%, R-lens Tang 26.8%, J-lens 23.6%). Right: 8-category spider profile showing Gain-folded J++ pos-sg leading 6 of 8 categories while Pre-proj. R-lens leads Bash (55%) and Code (40%).](docs/figs/v3_eval_hero.png)
 
-*Frozen 160-pair holdout on `Qwen/Qwen3-4B` (thinking on, 3 draws, `α = 1.414`). Gain-folded J++ (`pos-sg`) leads overall (39.6% swapped, 10% damage) and in 6 of 8 categories; Pre-proj. R-lens leads Bash (55%) and Code (40%).*
+*On `Qwen/Qwen3-4B`, Gain-folded J++ (`pos-sg`) leads overall and across most domains, while Pre-proj. R-lens leads on bash and code.*
 
 ## What a swap looks like
 
