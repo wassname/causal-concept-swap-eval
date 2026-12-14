@@ -19,12 +19,10 @@ Usage:
 from __future__ import annotations
 
 import argparse
-import importlib.util
 import json
-import random
-import re
-from collections import defaultdict
 from pathlib import Path
+
+from causal_concept_swap.metrics import CONTROLS, clean_draws, has_think, pair_bootstrap_ci, score_draw
 
 LENS_LABELS = {
     "jlens": "J-lens (prior)",
@@ -62,51 +60,6 @@ LENS_LABELS = {
     "j_fast": "J-fast lag-0 (Yan et al.)",
     "j_slow": "J-slow future-only (Yan et al.)",
 }
-CONTROLS = ("ctrl_only", "ctrl_table", "ctrl_random")
-
-
-def load_mod(name: str, path: str):
-    spec = importlib.util.spec_from_file_location(name, path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
-
-
-def has_think(reply: str) -> bool:
-    m = re.search(r"<think>(.*?)</think>", reply or "", re.S)
-    return bool(m and m.group(1).strip())
-
-
-def pair_bootstrap_ci(
-    per_item_vals: dict[str, list[float]],
-    pair_of: dict[str, str],
-    n_boot: int = 2000,
-    seed: int = 42,
-) -> tuple[float, float, float]:
-    """Mean and 95% bootstrap CI resampling concept pairs (keeping both directions and all draws together)."""
-    by_pair: dict[str, list[float]] = defaultdict(list)
-    for name, vals in per_item_vals.items():
-        by_pair[pair_of[name]].extend(vals)
-    pairs = sorted(by_pair.keys())
-    all_vals = [v for p in pairs for v in by_pair[p]]
-    mean = sum(all_vals) / max(1, len(all_vals))
-    if len(pairs) < 2:
-        return mean, mean, mean
-    rng = random.Random(seed)
-    boots = []
-    n_p = len(pairs)
-    for _ in range(n_boot):
-        s_sum = 0.0
-        s_cnt = 0
-        for _ in range(n_p):
-            vs = by_pair[pairs[rng.randrange(n_p)]]
-            s_sum += sum(vs)
-            s_cnt += len(vs)
-        boots.append(s_sum / max(1, s_cnt))
-    boots.sort()
-    lo = boots[int(0.025 * n_boot)]
-    hi = boots[int(0.975 * n_boot)]
-    return mean, lo, hi
 
 
 def fmt_pct(x: float, ci: tuple[float, float] | None = None) -> str:
@@ -124,13 +77,12 @@ def main() -> None:
     ap.add_argument("--mode", default="on", help="Thinking mode (default: on)")
     args = ap.parse_args()
 
-    from causal_concept_swap.metrics import clean_draws, score_draw
     curve_path = Path(args.curve_json)
     labels_path = curve_path.with_suffix(".labels.json")
     jev_path = curve_path.with_suffix(".jev.json")
     assert curve_path.exists(), f"Missing {curve_path}"
-    assert labels_path.exists(), f"Missing {labels_path} (run workshop_unseen_concept_jev_labels.py first)"
-    assert jev_path.exists(), f"Missing {jev_path} (run workshop_unseen_concept_judge.py --every first)"
+    assert labels_path.exists(), f"Missing {labels_path} (run scripts/02_label_jev.py first)"
+    assert jev_path.exists(), f"Missing {jev_path} (run scripts/06_judge_coherence.py --every first)"
 
     d = json.loads(curve_path.read_text())
     labs_raw = json.loads(labels_path.read_text())
@@ -147,6 +99,9 @@ def main() -> None:
     if not names or len(names) != len(set(names)):
         raise ValueError("Expected distinct planned prompts")
     pair_of = {n: items[n]["pair"] for n in names}
+    for pair in set(pair_of.values()):
+        if bool(pair_meta[pair].get("unchanged", False)) != args.unchanged:
+            raise ValueError(f"{pair}: --unchanged must match the supplied pair manifest")
 
     def get_jev_level(it: dict, rep: str) -> float:
         ex = f"User: {it['user']}\nAssistant: {rep}"

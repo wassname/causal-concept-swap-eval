@@ -20,7 +20,7 @@ def test_clean_draws_through_judges_and_report(tmp_path, monkeypatch):
     plan = {"prompts": {"on": ["p.a"]}, "lenses": [], "n_samples": 3}
     curve = out / "curve.json"
     curve.write_text(json.dumps({"items": {"p.a": item}, "config": {"plan": plan}}))
-    Path("pairs.json").write_text(json.dumps({"pairs": [{"pair": "p"}]}))
+    Path("pairs.json").write_text(json.dumps({"pairs": [{"pair": "p", "unchanged": True}]}))
     label = runpy.run_path(str(SCRIPTS / "02_label_jev.py"))
     jobs = list(label["jobs"](["curve"]))
     assert [r for _, _, _, r, _ in jobs] == replies
