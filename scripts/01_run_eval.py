@@ -234,8 +234,10 @@ def main() -> None:
         mean_h_cpu: dict[int, torch.Tensor] = {}
         if args.extra_lens_bundle:
             print(f"Loading additive extra-lens bundle from {args.extra_lens_bundle}...", flush=True)
-            extra_cpu = torch.load(args.extra_lens_bundle, map_location="cpu", weights_only=False)
-            lens_meta.update(extra_cpu.get("meta", {}))
+            extra_cpu = torch.load(args.extra_lens_bundle, map_location="cpu", weights_only=True)
+            lens_meta.update(extra_cpu["meta"])
+            if "centered_jpp" in lens_meta:
+                lens_meta["gain_centered_jpp"] = {**lens_meta["centered_jpp"], "fold_norm_w": True}
             if "mean_h" in extra_cpu and isinstance(extra_cpu["mean_h"], dict):
                 mean_h_cpu = {int(l): t.float().cpu() for l, t in extra_cpu["mean_h"].items()}
             for k, v in extra_cpu.items():

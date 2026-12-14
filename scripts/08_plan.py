@@ -1,0 +1,49 @@
+"""Generate a local, thinking-on evaluation plan from a pair manifest."""
+
+import argparse
+import json
+from pathlib import Path
+
+from causal_concept_swap.items import expand_pairs
+from causal_concept_swap.metrics import CONTROLS
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("pairs", type=Path)
+    parser.add_argument("out", type=Path)
+    parser.add_argument("--lens", action="append", required=True, help="NAME=ALPHA[,ALPHA...]")
+    parser.add_argument("--samples", type=int, default=1)
+    parser.add_argument(
+        "--eager-controls", action="store_true", help="Generate all swap controls as in the original holdout"
+    )
+    parser.add_argument("--max-new", type=int, default=2048)
+    args = parser.parse_args()
+    items, _ = expand_pairs(args.pairs)
+    (unchanged,) = {it["unchanged"] for it in items}
+    names = [it["name"] for it in items]
+    alphas = {}
+    for spec in args.lens:
+        lens, values = spec.split("=")
+        if lens in alphas:
+            parser.error(f"Duplicate lens {lens}: specify multiple doses separated by commas")
+        alphas[lens] = [float(v) for v in values.split(",")]
+    plan = {
+        "lenses": list(alphas),
+        "alphas": {"on": alphas},
+        "prompts": {"on": names},
+        "modes": {n: ["on"] for n in names},
+        "temperature": 0.7,
+        "top_p": 0.9,
+        "n_samples": args.samples,
+        "new_tokens": {"on": args.max_new},
+        "force": True,
+        "methods": ["edit"] if unchanged else ["edit", *CONTROLS],
+        "lazy_controls": not unchanged and not args.eager_controls,
+    }
+    args.out.parent.mkdir(parents=True, exist_ok=True)
+    args.out.write_text(json.dumps(plan, indent=2) + "\n")
+
+
+if __name__ == "__main__":
+    main()
