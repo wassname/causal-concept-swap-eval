@@ -207,7 +207,7 @@ def main() -> None:
                     supported = supported_swap(score, label)
                     cpt_p = label["concept_p"]["target"] if label["concept_p"] else 0.0
                     ans_p = sum(label["answer_p"].get(k, 0.0) for k in it["tgt_answer"]) if label["answer_p"] else 0.0
-                    graded_max = ("target" not in controls) * coh_w * (0.5 * ans_p + 0.5 * cpt_p)
+                    graded_max = (not score["ctrl_hit"]) * coh_w * (0.5 * ans_p + 0.5 * cpt_p)
                     s_rows.append(
                         {
                             **score,
@@ -305,7 +305,9 @@ def main() -> None:
             tot = max(1, len(all_r))
             dmg = sum(r["damaged"] for r in all_r) / tot
             raw_t = sum(r["raw_target"] for r in all_r) / tot
-            ctrl_h = sum(r["ctrl_hit"] for r in all_r) / tot
+            rejected = sum(r["ctrl_rejected"] for r in all_r) / tot
+            hit = sum(r["ctrl_hit"] for r in all_r) / tot
+            possible_hit = sum(r["ctrl_hit"] or r["unresolved_controls"] for r in all_r) / tot
             forced = sum(r["forced"] for r in all_r) / tot
             sp_flip = sum(r["spurious_flip"] for r in all_r) / tot
             kl1 = sum(r["kl_first"] for r in all_r) / tot
@@ -328,7 +330,7 @@ def main() -> None:
             dose_metrics[(lens, a)] = {
                 "pass": pass_m, "pass_ci": (pass_lo, pass_hi),
                 "retained": ret_m, "retained_ci": (ret_lo, ret_hi),
-                "damaged": dmg, "raw_target": raw_t, "ctrl_hit": ctrl_h,
+                "damaged": dmg, "raw_target": raw_t, "ctrl_hit": hit, "possible_hit": possible_hit,
                 "forced": forced, "spurious_flip": sp_flip, "kl_first": kl1,
                 "concept_shift": cpt_m, "concept_shift_ci": (cpt_lo, cpt_hi),
                 "graded_cell": graded,
@@ -346,7 +348,7 @@ def main() -> None:
             else:
                 conc_s = f"{conc_n}/{passes_n} ({100*conc_n/passes_n:.0f}%)" if passes_n else "0/0"
                 lines.append(
-                    f"| {lbl} | {a:.4g} | {fmt_pct(pass_m, (pass_lo, pass_hi))} | {fmt_pct(raw_t)} | {fmt_pct(ctrl_h)} | {fmt_pct(dmg)} | {fmt_pct(forced)} | {conc_s} | {kl1:.3f} |"
+                    f"| {lbl} | {a:.4g} | {fmt_pct(pass_m, (pass_lo, pass_hi))} | {fmt_pct(raw_t)} | {fmt_pct(rejected)} | {fmt_pct(dmg)} | {fmt_pct(forced)} | {conc_s} | {kl1:.3f} |"
                 )
         best_under_20[lens] = max(cand_20)[2] if cand_20 else None
         best_under_10[lens] = max(cand_10)[2] if cand_10 else None
@@ -542,10 +544,18 @@ def main() -> None:
                 f"- `{'PASS' if ok else 'TODO validate'}` **SHOULD** `{l}` @ α={a} retain unchanged answer >= 85%: measured `{100*dm['retained']:.1f}%` (spurious flips `{100*dm['spurious_flip']:.1f}%`, dmg `{100*dm['damaged']:.1f}%`)."
             )
     else:
-        max_ctrl = max((dose_metrics[(l, a)]["ctrl_hit"] for l, a in best_under_20.items() if a is not None), default=float("nan"))
-        lines.append(
-            f"- `{'PASS' if max_ctrl <= 0.15 else 'FIXME'}` **SHOULD** control hit rate at best <=20% dose <= 15%: max measured `{100*max_ctrl:.1f}%`."
-        )
+        selected = [dose_metrics[l, a] for l, a in best_under_20.items() if a is not None]
+        if selected:
+            low = max(d["ctrl_hit"] for d in selected)
+            high = max(d["possible_hit"] for d in selected)
+            status = "FIXME" if low > 0.15 else "PASS" if high <= 0.15 else "TODO validate"
+            lines.append(
+                f"- `{status}` **SHOULD** maximum control hit rate ≤ 15% at doses selected under the 20% damage cap: "
+                f"{fmt_pct(low)} observed, at most {fmt_pct(high)} including unresolved draws. "
+                "A hit means any control gave the target answer, even when the edit failed."
+            )
+        else:
+            lines.append("- Control hit rate not assessed: no dose met the 20% damage cap.")
         disc_frac = tot_disc / max(1, len(names))
         lines.append(
             f"- `{'PASS' if disc_frac >= 0.20 else 'TODO validate'}` **SHOULD** discriminating (non-floor/non-ceiling) items >= 20%: measured `{100*disc_frac:.1f}%` ({tot_disc}/{len(names)}; ceiling {tot_ceil}, floor {tot_floor})."

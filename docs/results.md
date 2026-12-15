@@ -29,6 +29,9 @@ Differences below use 10,000 paired bootstrap samples of 160 pairs, seed 42. Bot
 - **Unedited draws:** repeating the first draw's rating gave 927/960 instead of 939/960. Correcting this does not alter strict pass. Requiring the same-index unedited answer to be correct and intact as an additional check leaves 364/960 vs 263/960 for J++. Draw indices do not imply shared random seeds.
 - **Answer order:** sorting the Jev request keys collapsed both option orders into one cache entry. Rejudging both orders changed 8 answer labels across the three holdout files (including controls) and no strict counts in the table. The short-answer parser decides short text labels; the audit did not repeat every short reply's auxiliary concept and graded judgements. Do not treat the archived continuous scores as two-order estimates.
 
+<!-- PI/OpenAI: replay of saved control labels on curve_v3_extra_confirm. -->
+**The control warning counted rejections, not hits.** For the positive-only edit above, the `table` control answered `archives` on `v3_goal_truth_fiction.b` (draw `s1`), but the edit answered `Folklore`. That is a control hit with no pass to reject. Counting all such hits gives 130/960 (13.5%), not 103/960 (10.7%). Another 91 draws had no observed hit but at least one interrupted or unclear control. The possible range is 13.5–23.0%, so these labels do not establish that the rate is below 15%. The report now checks that range, including skipped controls on runs that use them. This changes the warning, not the pass count.
+
 <!-- PI/OpenAI: saved-label control audit across curve_v3_holdout_t07 and curve_v3_extra_confirm. -->
 **Did all three controls finish with clear answers?** For 326 of the 372 positive-only passes, yes. For the other 46, at least one control hit the token limit or had an unclear answer. That is weaker evidence than three clear non-target answers, not proof that any of the 46 edits failed.
 

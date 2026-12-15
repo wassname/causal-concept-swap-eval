@@ -269,7 +269,13 @@ def test_skipped_control_bounds_grade_but_cannot_change_strict_pass(tmp_path, mo
         Path("curve.labels.json").write_text(json.dumps(labels))
         Path("curve.json").write_text(json.dumps({"config": {"plan": plan}, "items": {it["name"]: it for it in (a, b)}}))
         report()
-        assert f"0.0%–{upper}.0% (bounds)" in Path("report.md").read_text()
+        text = Path("report.md").read_text()
+        assert f"0.0%–{upper}.0% (bounds)" in text
+        # Neither edit gave the target, so a control can hit but cannot reject a swap.
+        status, observed = ("FIXME", "50.0%") if label == "target" else ("TODO validate", "0.0%")
+        assert f"`{status}` **SHOULD** maximum control hit rate" in text
+        assert f"{observed} observed, at most 100.0%" in text
+        assert "| 0.0% | 0.0% | 0.0% | 0.0% | 0/0 |" in text
     b_ctrl["n_tokens"] = 9
     labels[b_key]["label"] = "kept"
     Path("curve.labels.json").write_text(json.dumps(labels))
@@ -277,6 +283,7 @@ def test_skipped_control_bounds_grade_but_cannot_change_strict_pass(tmp_path, mo
     Path("curve.json").write_text(json.dumps({"config": {"plan": plan}, "items": {it["name"]: it for it in (a, b)}}))
     report()
     assert "| J++ (prior) | 1 | 25.0%–25.0% (bounds) |" in Path("report.md").read_text()
+    assert "Control hit rate not assessed" in Path("report.md").read_text()
 
 
 def test_choice_and_clarity_receive_unclipped_text(monkeypatch):

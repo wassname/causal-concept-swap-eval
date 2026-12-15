@@ -80,7 +80,8 @@ def score_draw(
     return {
         "pass": strict_pass,
         "raw_target": raw_target,
-        "ctrl_hit": raw_target and ctrl_hit,
+        "ctrl_hit": ctrl_hit,
+        "ctrl_rejected": raw_target and ctrl_hit,
         "damaged": damaged,
         "retained": retained,
         "spurious_flip": spurious_flip,
