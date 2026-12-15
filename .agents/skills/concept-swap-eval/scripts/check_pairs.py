@@ -15,15 +15,15 @@ def validate_manifest(path: Path, model_dir: str = "") -> list[str]:
         from transformers import AutoTokenizer
 
         tok = AutoTokenizer.from_pretrained(model_dir, local_files_only=True)
-        items, _ = expand_pairs(path)
-        errors.extend(token_id_errors(items[::2], tok))
+        items, tools = expand_pairs(path)
+        errors.extend(token_id_errors(items, tok, tools))
     return errors
 
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("manifests", nargs="+", type=Path, help="One or more pair JSON files")
-    ap.add_argument("--model-dir", default="", help="Optional local HF tokenizer directory for 1-token checks")
+    ap.add_argument("--model-dir", default="", help="Optional local HF tokenizer for single-token and rendered-prompt checks")
     args = ap.parse_args()
 
     total_errs = 0

@@ -131,10 +131,19 @@ def manifest_errors(data: dict, *, historical_inputs: bool = False) -> list[str]
     return errors
 
 
-def token_id_errors(items: list[dict], tokenizer) -> list[str]:
+def render_prompt(item: dict, tokenizer, tools: list[dict], *, think: bool = True) -> str:
+    return tokenizer.apply_chat_template(
+        [{"role": "user", "content": item["user"]}],
+        tools=tools if item["format"] == "tool" else None,
+        tokenize=False, add_generation_prompt=True, enable_thinking=think,
+    )
+
+
+def token_id_errors(items: list[dict], tokenizer, tools: list[dict], *, modes: dict | None = None,
+                    historical_inputs: bool = False) -> list[str]:
     errors = []
     for item in items:
-        ids = set()
+        ids = {}
         for token in item["src"] + item["tgt"]:
             encoded = tokenizer.encode(token, add_special_tokens=False)
             if len(encoded) != 1:
@@ -142,7 +151,14 @@ def token_id_errors(items: list[dict], tokenizer) -> list[str]:
             elif encoded[0] in ids:
                 errors.append(f"{item['name']}: duplicate token id {encoded[0]} for {token!r}")
             else:
-                ids.add(encoded[0])
+                ids[encoded[0]] = token
+        if historical_inputs:
+            continue
+        for mode in modes[item["name"]] if modes is not None else ("on",):
+            prompt = render_prompt(item, tokenizer, tools, think=mode == "on")
+            prompt_ids = tokenizer.encode(prompt, add_special_tokens=False)
+            for idx in sorted(ids.keys() & set(prompt_ids)):
+                errors.append(f"{item['name']} ({mode}): swap direction {ids[idx]!r} (id {idx}) in rendered prompt")
     return errors
 
 

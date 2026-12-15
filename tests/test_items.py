@@ -126,8 +126,26 @@ def test_screen_token_ids_must_be_single_and_distinct():
             assert not add_special_tokens
             return {"one": [1], "same": [1], "several": [2, 3]}[token]
 
-    errors = token_id_errors([{"name": "p.b", "src": ["one"], "tgt": ["same", "several"]}], Tokenizer())
+    errors = token_id_errors([{"name": "p.b", "src": ["one"], "tgt": ["same", "several"]}],
+                             Tokenizer(), [], historical_inputs=True)
     assert len(errors) == 2 and "duplicate token id" in errors[0] and "encodes to 2" in errors[1]
+
+
+def test_chat_template_can_introduce_a_source_or_target_token():
+    class Tokenizer:
+        def apply_chat_template(self, messages, *, tools, enable_thinking, **kwargs):
+            assert tools and messages[0]["content"] == "A question"
+            return "with the user query" if not enable_thinking else "no overlap"
+
+        def encode(self, token, *, add_special_tokens):
+            return {" user": [1196], " location": [7], "with the user query": [4, 5, 1196, 6], "no overlap": [1]}[token]
+
+    a = dict(name="p.a", user="A question", format="tool", src=[" location"], tgt=[" user"])
+    b = dict(a, name="p.b", src=a["tgt"], tgt=a["src"])
+    modes = {"p.a": ["on", "off"], "p.b": ["off"]}
+    errors = token_id_errors([a, b], Tokenizer(), [{"type": "function"}], modes=modes)
+    assert errors == [f"p.{side} (off): swap direction ' user' (id 1196) in rendered prompt" for side in "ab"]
+    assert not token_id_errors([a, b], Tokenizer(), [], modes=modes, historical_inputs=True)
 
 
 def test_control_overlap_includes_option_names_and_multiword_aliases():

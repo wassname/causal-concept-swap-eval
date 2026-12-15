@@ -9,7 +9,7 @@ from transformers import AutoModelForCausalLM, AutoTokenizer
 
 from causal_concept_swap.artifacts import digest
 from causal_concept_swap.cards import pairs_missing_leads
-from causal_concept_swap.items import clue_prefix, expand_pairs, manifest_errors, token_id_errors
+from causal_concept_swap.items import clue_prefix, expand_pairs, manifest_errors, render_prompt, token_id_errors
 
 LAYERS = (22, 26)
 MODEL = Path.home() / ".cache/huggingface/hub/models--Qwen--Qwen3-4B/snapshots/1cfa9a7208912126459214e8b04321603b3df60c"
@@ -35,7 +35,7 @@ def main():
         raise ValueError("\n".join(errors))
     items, tools = expand_pairs(manifest)
     tok = AutoTokenizer.from_pretrained(args.model_dir, local_files_only=True, padding_side="left")
-    if errors := token_id_errors(items[::2], tok):
+    if errors := token_id_errors(items, tok, tools):
         raise ValueError("\n".join(errors))
     model = AutoModelForCausalLM.from_pretrained(args.model_dir, local_files_only=True, dtype=torch.bfloat16).cuda().eval()
     bundle = torch.load(args.bundle, mmap=True, map_location="cpu", weights_only=True)["jpp"]
@@ -44,10 +44,7 @@ def main():
     unembed = model.lm_head.weight.float().T
     prompts = {}
     for item in items:
-        prompt = tok.apply_chat_template(
-            [{"role": "user", "content": item["user"]}], tools=tools if item["format"] == "tool" else None,
-            tokenize=False, enable_thinking=True, add_generation_prompt=True,
-        )
+        prompt = render_prompt(item, tok, tools)
         prompts[item["name"]] = prompt
         clue = item["clue"]
         if not clue or prompt.count(clue) != 1:

@@ -74,7 +74,7 @@ For full multi-shard log and record audits, follow the `ml-debug-audit` skill.
 
 ```bash
 uv run python .agents/skills/concept-swap-eval/scripts/check_pairs.py data/holdout_pairs.json
-# Add --model-dir /path/to/Qwen3-4B-snapshot to also verify every swap token is 1 token
+# Add --model-dir /path/to/Qwen3-4B-snapshot for token lengths and leaks in the rendered chat, including tools.
 ```
 
 ## Workflow 2: Screen Readouts, Spot-Check, & Debug Pairs

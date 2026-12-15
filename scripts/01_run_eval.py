@@ -218,7 +218,8 @@ def main() -> None:
 
         print(f"Loading Qwen3-4B from {args.model_dir} onto {gpu_name} ({total_vram_gb:.1f} GB)...", flush=True)
         tok = AutoTokenizer.from_pretrained(args.model_dir, local_files_only=True)
-        if errors := uc.token_id_errors(pending, tok):
+        if errors := uc.token_id_errors(pending, tok, tools, modes=plan["modes"],
+                                        historical_inputs=plan.get("historical_inputs", False)):
             raise ValueError("\n".join(errors))
         model = AutoModelForCausalLM.from_pretrained(
             args.model_dir, local_files_only=True, dtype=torch.bfloat16
@@ -280,15 +281,6 @@ def main() -> None:
         control_ids = {t: tid(t) for t in (uc.CONTROL_TARGET, *uc.CONTROL_SOURCES)}
         table_id = control_ids[uc.CONTROL_TARGET]
         rand_src = [control_ids[t] for t in uc.CONTROL_SOURCES]
-
-        def render(item: dict, think: bool) -> str:
-            return tok.apply_chat_template(
-                [{"role": "user", "content": item["user"]}],
-                tools=tools if item["format"] == "tool" else None,
-                tokenize=False,
-                add_generation_prompt=True,
-                enable_thinking=think,
-            )
 
         def cut(row: list[int]) -> list[int]:
             for i, t in enumerate(row):
@@ -649,7 +641,7 @@ def main() -> None:
             for mode in modes_present:
                 mode_items = [it for it in batch_items if mode in plan["modes"][it["name"]]]
                 prompt_ids_by_item = {
-                    it["name"]: tok.encode(render(it, mode == "on"), add_special_tokens=False)
+                    it["name"]: tok.encode(uc.render_prompt(it, tok, tools, think=mode == "on"), add_special_tokens=False)
                     for it in mode_items
                 }
 
