@@ -261,6 +261,27 @@ def test_choice_and_clarity_receive_unclipped_text(monkeypatch):
     assert len(seen) == 3
 
 
+def test_tied_choice_is_not_decided_by_option_order(monkeypatch):
+    judge = runpy.run_path(str(SCRIPTS / "02_label_jev.py"))["label"]
+    item = dict(user="Choose a direction.", format="chat", src_word="up", tgt_word="down",
+                answer=["north"], tgt_answer=["south"])
+
+    def first_bias(req):
+        if "clear" in req["questions"]:
+            return {"answers": {"clear": {"noul": 0.97}}}
+        keys = req["questions"]["answer"]["criteria"]
+        return {"answers": {"answer": {"probabilities": dict(zip(keys, [0.51, 0.49], strict=True))},
+                            "concept": {"probabilities": {"source": 0, "target": 0.5, "neither": 0.5}}}}
+
+    monkeypatch.setitem(judge.__globals__, "call", first_bias)
+    for order in (("south", "north"), ("north", "south")):
+        item["options"] = {k: [k] for k in order}
+        result = judge(item, "I could go either way.")
+        assert result["label"] == "unclear" and result["answer"] is None and result["concept"] is None
+        literal = judge(item, "south")
+        assert literal["label"] == "target" and literal["concept"] is None
+
+
 def test_choice_cache_preserves_option_order(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("OPENROUTER_API_KEY", "offline")
