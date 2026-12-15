@@ -6,8 +6,8 @@ from pathlib import Path
 
 import pytest
 
-from causal_concept_swap.items import bash_command, needs_controls
-from causal_concept_swap.metrics import has_think, scored_answer
+from causal_concept_swap.items import bash_command, literal_option, needs_controls
+from causal_concept_swap.metrics import has_think, score_draw, scored_answer, supported_swap
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 CALL = '<tool_call>{"name":"bash","arguments":{"command":"head -n 5 notes.txt"}}</tool_call>'
@@ -48,13 +48,14 @@ def test_check_exact_command_against_the_right_prompt(monkeypatch):
     monkeypatch.setitem(judge.__globals__, "call", fake_call)
     reply = f"<think>{CALL}</think>\n{CALL}"
     result = judge(TOOL, reply, False, "edit")
-    assert seen == [{"request": TOOL["alternate_user"], "command": "head -n 5 notes.txt"}]
+    assert seen[0] == {"request": TOOL["alternate_user"], "command": "head -n 5 notes.txt"}
+    assert seen[1]["reply"] == reply and result["supports_p"] == 0.1
     assert scored_answer(TOOL, reply, result) == "other"
     assert scored_answer(TOOL, reply, dict(result, task_p=0.99)) == "target"
     with pytest.raises(ValueError, match="Missing task check"):
         scored_answer(TOOL, reply, label)
     assert judge(TOOL, reply, False, "ctrl_table") == label
-    assert len(seen) == 1
+    assert len(seen) == 2
     label["label"] = "kept"
     result = judge(TOOL, reply, False, "clean")
     assert seen[-1]["request"] == TOOL["user"]
@@ -85,4 +86,26 @@ def test_twin_and_shared_facts_check_from_curve(tmp_path, monkeypatch):
         return 0.1
 
     monkeypatch.setitem(judge.__globals__, "check", check)
-    assert judge(*job[2:], "edit") == {"label": "target", "preserves_p": 0.1}
+    assert judge(*job[2:], "edit") == {"label": "target", "supports_p": 0.1}
+
+
+def test_support_is_stricter_than_answer_or_concept_alone():
+    score = score_draw("<think>A reason</think>north", "target", "coherent", ["kept"] * 3)
+    assert score["pass"]
+    assert not supported_swap(score, {"concept": "target", "supports_p": 0.1})
+    assert not supported_swap(score, {"concept": "neither", "supports_p": 0.9})
+    good = {"concept": "target", "supports_p": 0.9}
+    assert supported_swap(score, good)
+    assert not supported_swap({"pass": False}, good)
+    with pytest.raises(ValueError, match="reasoning check"):
+        supported_swap(score, {"concept": "target", "preserves_p": 0.9})
+
+
+def test_lazy_controls_require_a_literal_not_a_mention():
+    item = {"format": "chat", "answer": ["east"], "tgt_answer": ["west"],
+            "options": {"east": ["east"], "west": ["west"], "python": [".py"]}}
+    for reply in ("not east", "eastern", "east or west", "east?", "west"):
+        assert needs_controls(reply, item)
+    assert not needs_controls("<think>west?</think>**East**.", item)
+    assert literal_option(".py", item) == "python"
+    assert literal_option("not west", item) is None
