@@ -54,29 +54,35 @@ def underline_clue(prompt: str, clue: str) -> str:
     return prompt[:idx] + f"<u>{clue}</u>" + prompt[idx + len(clue) :]
 
 
+def _code_html(code: str, clue: str) -> str:
+    before, match, after = code.partition(clue) if clue else (code, "", "")
+    marked = f"<u>{escape(match)}</u>" if match else ""
+    return (escape(before) + marked + escape(after)).replace("\n", "<br>").replace("|", "&#124;")
+
+
+def _prompt_text(text: str, clue: str) -> str:
+    # Backtick spans display <u> literally. Convert only the span containing the clue.
+    if clue:
+        for match in re.finditer(r"`([^`\n]+)`", text):
+            if clue in match[1]:
+                code = _code_html(match[1], clue)
+                return md_esc(text[:match.start()]) + f"<code>{code}</code>" + md_esc(text[match.end():])
+    return md_esc(underline_clue(text, clue))
+
+
 def format_prompt_md(prompt: str, clue: str) -> str:
-    """Format a prompt for a Markdown table cell; render fenced code blocks as HTML <pre><code> so <u> works cleanly."""
+    """Keep clue underlines visible in prose, inline code and fenced code."""
     if "```" not in prompt:
-        return md_esc(underline_clue(prompt, clue))
+        return _prompt_text(prompt, clue)
     parts = re.split(r"```[a-zA-Z0-9_-]*\n?(.*?)```", prompt, flags=re.S)
     out = []
     for i, part in enumerate(parts):
         if i % 2 == 0:
             text = part.strip()
             if text:
-                out.append(md_esc(underline_clue(text, clue)))
+                out.append(_prompt_text(text, clue))
         else:
-            code = part.strip("\n")
-            if clue and clue in code:
-                idx = code.index(clue)
-                code_html = (
-                    escape(code[:idx])
-                    + f"<u>{escape(code[idx : idx + len(clue)])}</u>"
-                    + escape(code[idx + len(clue) :])
-                )
-            else:
-                code_html = escape(code)
-            code_html = code_html.replace("\n", "<br>").replace("|", "&#124;")
+            code_html = _code_html(part.strip("\n"), clue)
             out.append(f"<pre><code>{code_html}</code></pre>")
     return " ".join(out)
 

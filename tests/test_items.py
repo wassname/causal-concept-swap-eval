@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from causal_concept_swap.cards import dedup_tokens, lead_in_top6, pairs_missing_leads, render_demo_card_md
+from causal_concept_swap.cards import dedup_tokens, format_prompt_md, lead_in_top6, pairs_missing_leads, render_demo_card_md
 from causal_concept_swap.items import (
     answer_bypass_in_top,
     check_swap_tokens,
@@ -200,6 +200,14 @@ def test_outcome_parser_text_chess_and_tool():
     rep = '<think>check ram</think>\n<tool_call>\n{"name": "bash", "arguments": {"command": "free -h"}}\n</tool_call>'
     assert outcome(rep, tool_it) == "target"
     assert needs_controls(rep, tool_it)
+
+
+def test_clue_markup_survives_inline_and_fenced_code():
+    assert format_prompt_md("Evaluate `9 // 0`.", "9 // 0") == "Evaluate <code><u>9 // 0</u></code>."
+    assert format_prompt_md('Use `f("w")` then `close()`.', '"w"') == (
+        'Use <code>f(<u>&quot;w&quot;</u>)</code> then `close()`.'
+    )
+    assert format_prompt_md("```py\nx < y | z\n```", "< y") == "<pre><code>x <u>&lt; y</u> &#124; z</code></pre>"
 
 
 def test_amended_v3_gates_and_card_renderer():
