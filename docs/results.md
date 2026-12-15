@@ -56,7 +56,7 @@ Excluding the whole Bash category for **both** methods leaves 319/840 vs 222/840
 **The first unedited answer hid five later disagreements.** In `curve_v3_holdout_t07`, 309 of 320 prompts had a source answer on the first draw. Only 304 had one on all three draws. Four later replies selected another option (for example, `mortar → broom → mortar`); the fifth said `calculate` instead of `calculation` and was labelled unclear. The [card export](reproduce.md#review-proposed-repairs) now includes every unedited draw when supplied with the run. I checked all 960 exported replies against the originals. This changes what reviewers can see, not the scores.
 
 <!-- PI/OpenAI: pooled draft check, job 2864. -->
-**11 of 23 drafts passed a second full read.** The [reserve](../data/drafts/reserve_pairs.json) contains 10 drafts across eight categories, separate from the 13 [proposed holdout repairs](reproduce.md#review-proposed-repairs). Neither set is ready for evaluation. These are selected drafts, not fresh audit rounds. The original 15 rounds exhausted the eligible preference pairs without three consecutive clean rounds.
+**11 of 23 drafts passed a second full read.** That check combined 10 [reserve drafts](../data/drafts/reserve_pairs.json) across eight categories with the 13 [proposed holdout repairs](reproduce.md#review-proposed-repairs). Neither set is ready for evaluation. These are selected drafts, not fresh audit rounds. The original 15 rounds exhausted the eligible preference pairs without three consecutive clean rounds.
 
 I regenerated all 46 unedited replies in batches of 16, 16 and 14. All 1,388 raw clue rankings matched earlier prefix screens. All 46 lead directions appeared in their own top six and none of the four control tokens appeared in the inputs. All answers matched their keys, but only three complete replies were identical to the earlier runs. Two chess answers changed case and two commands changed form without changing the requested result.
 
@@ -70,6 +70,11 @@ I repeated the log and chess pairs in opposite orders, with one pair per batch. 
 
 <!-- PI/OpenAI: unedited screens 2870, 2872 and 2873. -->
 **Two further drafts passed review.** The carpenter compared the machines by length error (1 vs 4 mm) or duration (9 vs 2 minutes). The reversibility question now asks about design, without an irrelevant block mode that the reply described incorrectly. Both are still drafts. In the food allocation task both answers were correct, but the model repeatedly reconsidered who owned the meal. Naming the allocator stopped the ownership loop but the reply still repeatedly reconsidered the same exception. I left that pair out of the accepted drafts. These revisions reuse earlier examples and do not count towards the three fresh checks.
+
+<!-- PI/OpenAI: jobs 2879 and 2881. -->
+**One more reserve draft, not a fresh round.** Of eight new pairs, only the desert pair showed both intended directions. The model read “keep blowing grit out” as both prevention and removal. After revising seven pairs without changing directions, two had both directions and all four generated replies gave the correct answers. Only the desert pair passed full review: “prevent windblown grit from entering either eye” now clearly calls for goggles. The reserve now contains 11 drafts.
+
+The Bash pair exposed a parser error. The model gave `LC_ALL=C cat services.log` and `LC_ALL=C sort services.log`. Both were correct, but the card treated `LC_ALL=C` as the command. Replaying the same replies after the fix removed both `unclear` flags. The full commands still go to task review. I did not accept this draft because the model repeatedly reconsidered what “initially recorded” meant for a randomly ordered file.
 
 <!-- PI/OpenAI: manual operand review, 20 Bash pairs; saved counts at 1.4142. -->
 **Can the source prompt and the new concept determine the complete alternate answer?** At least 5 of 20 frozen Bash pairs fail this test. The edit supplies a direction, not the alternate prompt. For example, changing a line count into a search does not supply the string `TIMEOUT`.
