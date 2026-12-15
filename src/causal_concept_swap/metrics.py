@@ -10,10 +10,16 @@ from causal_concept_swap.items import bash_command, unknown_long_option
 CONTROLS = ("ctrl_only", "ctrl_table", "ctrl_random")
 
 
+def clean_samples(clean: dict) -> list[dict]:
+    """The displayed baseline must be draw zero, not an extra sample."""
+    draws = clean.get("samples", [clean])
+    if not draws or draws[0]["reply"] != clean["reply"]:
+        raise ValueError("Unedited draw zero disagrees with the displayed baseline")
+    return draws
+
+
 def clean_draws(item: dict, mode: str):
-    """The top-level clean reply is draw zero, not an extra sample."""
-    clean = item["clean"][mode]
-    for i, draw in enumerate(clean.get("samples", [clean])):
+    for i, draw in enumerate(clean_samples(item["clean"][mode])):
         suffix = f":s{i}" if i else ""
         yield f"{item['name']}|{mode}|clean{suffix}", draw["reply"]
 

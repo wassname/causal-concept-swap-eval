@@ -4,7 +4,7 @@
 1. Runs mechanical invariant checks on 100% of pairs in --pairs.
 2. Samples --per-cat pairs per category using --seed.
 3. Renders full three-column Role | Text | Answer cards using J++ span-contrast readouts
-   from --screen (or a completed curve JSON) and prints exact file:line locations so the
+   from --screen and prints exact file:line locations so the
    acting agent can read EVERY card in full and fill out the `concept-swap-audit` form.
 """
 
@@ -16,7 +16,7 @@ import random
 from collections import Counter, defaultdict
 from pathlib import Path
 
-from causal_concept_swap.artifacts import checked_manifest
+from causal_concept_swap.artifacts import check_curve_item, checked_manifest
 from causal_concept_swap.cards import (
     blind_span_readout,
     dedup_tokens,
@@ -28,8 +28,10 @@ from causal_concept_swap.cards import (
     md_esc,
     visible_tok,
 )
-from causal_concept_swap.items import answer_bypass_in_top, bash_command, final_text, outcome, unknown_long_option
-from causal_concept_swap.metrics import has_think
+from causal_concept_swap.items import (
+    answer_bypass_in_top, bash_command, expand_pairs, final_text, literal_option, outcome, unknown_long_option,
+)
+from causal_concept_swap.metrics import clean_samples, cut_short, has_think
 
 from check_pairs import validate_manifest
 
@@ -57,6 +59,47 @@ def get_clean_reply(rec: dict) -> str:
     if isinstance(c, str):
         return c
     return str(rec.get("clean_reply", ""))
+
+
+def baseline_draws(rec: dict) -> list[dict]:
+    clean = rec.get("clean")
+    if isinstance(clean, dict):
+        draw = clean.get("on", clean)
+        if "reply" in draw:
+            return clean_samples(draw)
+    return [{"reply": get_clean_reply(rec)}]
+
+
+def curve_baselines(path: Path, pairs: Path, sampled: list[dict]) -> dict[str, list[str]]:
+    curve = json.loads(path.read_text())
+    config = curve["config"]
+    plan = config["plan"]
+    manifest = checked_manifest(pairs, plan)
+    items, tools = expand_pairs(dict(manifest, pairs=sampled))
+    max_new = (plan if "new_tokens" in plan else config)["new_tokens"]["on"]
+    if config["tools"] != tools:
+        raise ValueError("Curve and manifest disagree on tools")
+    replies = {}
+    for item in items:
+        name = item["name"]
+        if name not in plan["prompts"]["on"]:
+            raise ValueError(f"{name}: not in the evaluation plan")
+        rec = curve["items"][name]
+        check_curve_item(rec, item)
+        draws = clean_samples(rec["clean"]["on"])
+        if len(draws) != plan.get("n_samples", 1):
+            raise ValueError(f"{name}: incomplete unedited draws")
+        replies[name] = []
+        for i, draw in enumerate(draws):
+            reply = draw["reply"]
+            option = literal_option(final_text(reply), item)
+            flags = []
+            if cut_short(draw, max_new) or not has_think(reply):
+                flags.append("incomplete")
+            if item["format"] != "tool" and option not in item["answer"]:
+                flags.append("non-source literal" if option is not None else "unrecognised answer; review")
+            replies[name].append(f"{name} curve draw {i} {', '.join(flags)}".rstrip() + "\n" + reply)
+    return replies
 
 
 def check_clue_rows(name: str, rec: dict) -> None:
@@ -196,7 +239,8 @@ def render_screen_card(p: dict, rec_a: dict, rec_b: dict) -> list[str]:
 def main() -> None:
     ap = argparse.ArgumentParser(description="Generate seeded stratified random spot-check cards.")
     ap.add_argument("--pairs", required=True, type=Path, help="Pairs manifest JSON")
-    ap.add_argument("--screen", required=True, type=Path, help="Screen or curve JSON with clue_rows & clean_reply")
+    ap.add_argument("--screen", required=True, type=Path, help="Screen JSON with clue_rows and unedited replies")
+    ap.add_argument("--curve", type=Path, help="Also export all unedited thinking-on draws from a matching evaluation")
     ap.add_argument("--seed", type=int, default=42)
     ap.add_argument("--per-cat", type=int, default=2)
     ap.add_argument("--model-dir", default="", help="Optional local HF tokenizer directory")
@@ -204,6 +248,8 @@ def main() -> None:
     ap.add_argument("--full-replies", action="store_true", help="Write complete sampled baselines beside the cards")
     args = ap.parse_args()
 
+    if args.curve:
+        args.full_replies = True
     static_errs = validate_manifest(args.pairs, model_dir=args.model_dir)
     screen = json.loads(args.screen.read_text())
     config = screen.get("config", {})
@@ -226,6 +272,7 @@ def main() -> None:
         rng.shuffle(pool)
         sampled.extend(pool[: args.per_cat])
 
+    extra = curve_baselines(args.curve, args.pairs, sampled) if args.curve else {}
     lines = [
         f"# Concept-Swap Spot-Check Cards (`seed={args.seed}`, `{args.per_cat}` pairs/category)",
         "",
@@ -244,6 +291,9 @@ def main() -> None:
         st = ", ".join(f"{k}={v}" for k, v in sorted(settings_by_cat[cat].items()))
         lines.append(f"| {cat} | {len(by_cat[cat])} | {st} |")
 
+    if args.curve:
+        lines.extend(["", f"Card excerpts use the screen. The replies file also includes all unedited thinking-on draws from `{args.curve}`.",
+                      "Check each draw, including commands. Literal answer flags are for review, not semantic judgements."])
     if static_errs:
         lines.extend(["", "## Mechanical Failures", ""])
         lines.extend(f"- {e}" for e in static_errs)
@@ -271,7 +321,13 @@ def main() -> None:
                     name = f"{pid}.{side}"
                     if name in screen_items:
                         rec = screen_items[name]
-                        print(f"{name} ({args.out}:{line})", rec["user"], get_clean_reply(rec), "", sep="\n", file=file)
+                        print(f"{name} ({args.out}:{line})", rec["user"], sep="\n", file=file)
+                        for i, draw in enumerate(baseline_draws(rec)):
+                            if i:
+                                print(f"{name} screen draw {i}", file=file)
+                            print(draw["reply"], "", sep="\n", file=file)
+                    for text in extra.get(name, []):
+                        print(text, "", sep="\n", file=file)
         print(f"Full unedited replies: {raw}")
     print(
         f"Wrote {args.out} ({len(lines)} lines): {len(pairs)} pairs checked | "

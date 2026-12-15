@@ -259,6 +259,40 @@ def test_card_refuses_stale_screen_or_missing_layer(monkeypatch):
         render(pair, dict(a, clue_rows=a["clue_rows"][:1]), b)
 
 
+def test_audit_exports_later_draws_and_rejects_stale_baselines(tmp_path, monkeypatch):
+    scripts = ROOT / ".agents/skills/concept-swap-eval/scripts"
+    monkeypatch.syspath_prepend(str(scripts))
+    export = runpy.run_path(str(scripts / "spot_check_cards.py"))["curve_baselines"]
+    path = ROOT / "data/holdout_pairs.json"
+    pair = json.loads(path.read_text())["pairs"][0]
+    items, tools = expand_pairs(path)
+    a, b = items[:2]
+    records = {it["name"]: it for it in (a, b)}
+    for it in records.values():
+        first = {"reply": "<think>first</think>" + it["answer"][0], "n_tokens": 8}
+        later = {"reply": "<think>later</think>" + it["tgt_answer"][0], "n_tokens": 10}
+        it["clean"] = {"on": dict(first, samples=[first, later])}
+    plan = {"prompts": {"on": list(records)}, "n_samples": 2, "new_tokens": {"on": 10}}
+    curve = tmp_path / "curve.json"
+
+    def read():
+        curve.write_text(json.dumps({"config": {"tools": tools, "plan": plan}, "items": records}))
+        return export(curve, path, [pair])[a["name"]]
+
+    first, later = read()
+    assert first.endswith("<think>first</think>broth")
+    assert "draw 1 incomplete, non-source literal" in later and later.endswith("<think>later</think>nothing")
+    b["clean"]["on"]["samples"].pop()
+    with pytest.raises(ValueError, match="incomplete unedited draws"):
+        read()
+    b["clean"]["on"]["reply"] = "stale"
+    with pytest.raises(ValueError, match="draw zero"):
+        read()
+    a["user"] += " Changed."
+    with pytest.raises(ValueError, match="disagree on user"):
+        read()
+
+
 def test_lead_diagnostics_distinguish_absence_low_rank_and_negative_contrast():
     def record(words):
         return {"user": "violet", "clue_rows": [{"layer": 22, "lens": "jpp", "at": "x", "top": words.split()}]}

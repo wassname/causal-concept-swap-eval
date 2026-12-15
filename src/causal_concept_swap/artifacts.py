@@ -20,6 +20,12 @@ def checked_manifest(path: Path, metadata: dict) -> dict:
     return data
 
 
+def check_curve_item(rec: dict, item: dict) -> None:
+    for field in ("name", "pair", "category", "format", "user", "options", "answer", "tgt_answer", "src", "tgt", "src_word", "tgt_word"):
+        if rec[field] != item[field]:
+            raise ValueError(f"{item['name']}: curve and manifest disagree on {field}")
+
+
 def resume_items(path: Path, signature: str, *, restart: bool) -> dict:
     if restart or not path.exists():
         path.write_text(json.dumps({"run_sha256": signature}) + "\n")

@@ -20,7 +20,7 @@ import argparse
 import json
 from pathlib import Path
 
-from causal_concept_swap.artifacts import checked_manifest, command_reviews, label_digest, review_key
+from causal_concept_swap.artifacts import check_curve_item, checked_manifest, command_reviews, label_digest, review_key
 from causal_concept_swap.coherence import checked_rating
 from causal_concept_swap.items import CONTROL_SOURCES, CONTROL_TARGET, control_answer_overlap, expand_pairs
 from causal_concept_swap.metrics import (
@@ -102,7 +102,9 @@ def main() -> None:
     labs_raw = json.loads(labels_path.read_text())
     jev = json.loads(jev_path.read_text())
     plan = d["config"]["plan"]
-    expected, _ = expand_pairs(checked_manifest(Path(args.pairs), plan))
+    expected, tools = expand_pairs(checked_manifest(Path(args.pairs), plan))
+    if "tools" in d["config"] and d["config"]["tools"] != tools:
+        raise ValueError("Curve and manifest disagree on tools")
     manifest = {it["name"]: it for it in expected}
     if len(manifest) != len(expected):
         raise ValueError("Duplicate pair ID in manifest")
@@ -121,9 +123,7 @@ def main() -> None:
     for n in names:
         if manifest[n]["unchanged"] != args.unchanged:
             raise ValueError(f"{n}: --unchanged must match the supplied pair manifest")
-        for field in ("name", "pair", "category", "format", "user", "options", "answer", "tgt_answer", "src", "tgt", "src_word", "tgt_word"):
-            if items[n][field] != manifest[n][field]:
-                raise ValueError(f"{n}: curve and manifest disagree on {field}")
+        check_curve_item(items[n], manifest[n])
 
         if items[n]["edits"]:
             twin = n[:-1] + {"a": "b", "b": "a"}[n[-1]]
