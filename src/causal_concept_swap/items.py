@@ -271,8 +271,10 @@ def bash_command(reply: str) -> str | None:
     return None
 
 
-# Long option names from GNU coreutils 9.4 --help. Only check simple, literal invocations.
+# Long option names from GNU coreutils 9.4 and procps-ng 4.0.4 --help.
 _LONG_OPTIONS = {
+    "free": ("bytes kilo mega giga tera peta kibi mebi gibi tebi pebi human si lohi line total "
+             "committed seconds count wide"),
     "df": "all block-size exclude-type human-readable inodes local no-sync output portability print-type si sync total type",
     "du": ("all apparent-size block-size bytes count-links dereference dereference-args exclude exclude-from "
            "files0-from human-readable inodes max-depth no-dereference null one-file-system separate-dirs si "
@@ -303,7 +305,7 @@ def unknown_long_option(command: str) -> str | None:
                 return arg
             if "=" not in arg:
                 break  # The next token could be a value, not a flag.
-        elif argv[0] == "du" and arg.endswith("X"):
+        elif (argv[0] == "du" and arg.endswith("X")) or (argv[0] == "free" and arg.endswith(("s", "c"))):
             break
     return None
 
