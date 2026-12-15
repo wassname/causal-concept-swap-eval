@@ -123,6 +123,11 @@ def test_card_refuses_stale_screen_or_missing_layer(monkeypatch):
     assert lead_in_top6(" Red", ["red"]) and not lead_in_top6(" red", ["other"] * 6 + ["red"])
     assert not pairs_missing_leads([b, a])
     assert "lead_not_in_top6" not in render(pair, a, b)[1]
+    truncated = dict(a, clean={"on": {"reply": "<think>We need to check the diagon"}})
+    card = render(pair, truncated, b)
+    assert "invalid_think_a" in card[1]
+    assert "We need to check the … (unfinished)" in card[7]
+    assert "no final answer" in card[7] and "****" not in card[7]
     for row in b["clue_rows"]:
         row["top"] = [" unrelated"]
     assert pairs_missing_leads([a, b]) == {pair["pair"]}

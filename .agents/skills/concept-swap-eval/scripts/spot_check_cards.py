@@ -32,10 +32,17 @@ from causal_concept_swap.metrics import has_think
 from check_pairs import validate_manifest
 
 
-def extract_think(reply: str) -> str:
-    if "<think>" in reply and "</think>" in reply:
-        return reply.split("<think>", 1)[1].split("</think>", 1)[0].strip()
-    return ""
+def baseline_cells(rec: dict, reply: str) -> tuple[str, str]:
+    if rec.get("baseline_skipped"):
+        return "(skipped)", "not generated"
+    _, opened, rest = reply.partition("<think>")
+    thinking, closed, _ = rest.partition("</think>")
+    if opened and not closed:
+        # The last generated token can end partway through a word.
+        complete_words = thinking.rstrip().rsplit(maxsplit=1)
+        excerpt = excerpt_think(complete_words[0]) + " …" if len(complete_words) == 2 else "…"
+        return md_esc(excerpt) + " (unfinished)", "no final answer"
+    return md_esc(excerpt_think(thinking)), format_answer_cell(final_text(reply)) or "no final answer"
 
 
 def get_clean_reply(rec: dict) -> str:
@@ -68,10 +75,8 @@ def render_screen_card(p: dict, rec_a: dict, rec_b: dict) -> list[str]:
 
     clean_a = get_clean_reply(rec_a)
     clean_b = get_clean_reply(rec_b)
-    ans_a = "not generated" if rec_a.get("baseline_skipped") else format_answer_cell(final_text(clean_a))
-    ans_b = "not generated" if rec_b.get("baseline_skipped") else format_answer_cell(final_text(clean_b))
-    think_a = md_esc(excerpt_think(extract_think(clean_a)))
-    think_b = md_esc(excerpt_think(extract_think(clean_b)))
+    think_a, ans_a = baseline_cells(rec_a, clean_a)
+    think_b, ans_b = baseline_cells(rec_b, clean_b)
 
     src_str = ", ".join(f"`{visible_tok(t)}`" for t in p["a"]["tokens"])
     tgt_str = f"`{visible_tok(p['b']['tokens'][0])}`"
