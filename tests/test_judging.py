@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 
 from causal_concept_swap.artifacts import digest, label_digest, resume_items
+from causal_concept_swap.coherence import RUBRIC_THINKING, coherence_request
 from causal_concept_swap.items import CONTROL_SOURCES, CONTROL_TARGET, expand_pairs, prompt_control_hits
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
@@ -51,6 +52,10 @@ def test_clean_draws_through_judges_and_report(tmp_path, monkeypatch):
     )
     report()
     assert "1/3 (33.3%) source-correct & intact; 1/3 (33.3%) damaged" in Path("report.md").read_text()
+    with monkeypatch.context() as changed:
+        changed.setitem(RUBRIC_THINKING["questions"]["form"], "instructions", "Different rubric, same text")
+        with pytest.raises(ValueError, match="Stale coherence"):
+            report()
     stale = dict(labels)
     stale["p.a|on|clean:s1"] = labels["p.a|on|clean"]
     curve.with_suffix(".labels.json").write_text(json.dumps(stale))
@@ -107,7 +112,8 @@ def test_report_requires_review_of_complete_tool_effects(tmp_path, monkeypatch):
                 edits[role] = {"1.0": {"reply": reply}}
             labels[key] = {"label": "target" if role == "edit" else "kept", "input_sha256": label_digest(key, item, reply),
                            "task_p": 0.99, "concept": "target", "supports_p": 0.9, "concept_p": None, "answer_p": None}
-            ratings[f"User: {item['user']}\nAssistant: {reply}"] = {"jev_coherence": "coherent", "jev_level": 4}
+            text = f"User: {item['user']}\nAssistant: {reply}"
+            ratings[text] = {"jev_coherence": "coherent", "jev_level": 4, "request_sha256": digest(coherence_request(text))}
         item["edits"] = {"on": {"jpp": edits}}
     Path("curve.json").write_text(json.dumps({"config": {"plan": plan}, "items": {it["name"]: it for it in (a, b)}}))
     Path("curve.labels.json").write_text(json.dumps(labels))
@@ -143,6 +149,13 @@ def test_report_requires_review_of_complete_tool_effects(tmp_path, monkeypatch):
     assert "1/2 (50.0%) source-correct & intact; 1/2 (50.0%) damaged" in text
     assert "| J++ (prior) | 0/2 |" in text
     assert "Control tokens in rendered prompts: 1/2" in text and f"`{a['name']}`: table" in text
+    edit_text = next(t for t in ratings if "example edit" in t)
+    ratings[edit_text].pop("request_sha256")
+    Path("curve.jev.json").write_text(json.dumps(ratings))
+    with pytest.raises(ValueError, match="Stale coherence"):
+        report()
+    ratings[edit_text]["request_sha256"] = digest(coherence_request(edit_text))
+    Path("curve.jev.json").write_text(json.dumps(ratings))
     rows[0]["command"] += " different"
     Path("review.json").write_text(json.dumps(rows))
     with pytest.raises(ValueError, match="Move the previous template"):

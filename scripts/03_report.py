@@ -21,6 +21,7 @@ import json
 from pathlib import Path
 
 from causal_concept_swap.artifacts import command_reviews, label_digest, review_key
+from causal_concept_swap.coherence import checked_rating
 from causal_concept_swap.items import CONTROL_SOURCES, CONTROL_TARGET, control_answer_overlap, expand_pairs
 from causal_concept_swap.metrics import (
     CONTROLS,
@@ -143,12 +144,6 @@ def main() -> None:
             pending.add(key)
         return scored_answer(it, rep, label, baseline=baseline, reviewed=reviews.get(key))
 
-    def rating(it: dict, rep: str) -> dict:
-        ex = f"User: {it['user']}\nAssistant: {rep}"
-        if ex not in jev:
-            raise ValueError(f"Missing coherence for {it['name']}; rerun 06_judge_coherence.py --every")
-        return jev[ex]
-
     # Evaluate every (lens, alpha, name, sample)
     # records[(lens, alpha)][name] = list of dicts (length n_samples)
     records: dict[tuple[str, float], dict[str, list[dict]]] = {}
@@ -163,7 +158,7 @@ def main() -> None:
         for s, (key, rep) in enumerate(draws):
             answer = answer_for(it, rep, checked(it, key, rep), baseline=True)
             forced = clean.get("samples", [clean])[s].get("forced", False)
-            score = score_draw(rep, answer, rating(it, rep)["jev_coherence"], [], require_think=mode == "on", forced=forced)
+            score = score_draw(rep, answer, checked_rating(jev, it, rep)["jev_coherence"], [], require_think=mode == "on", forced=forced)
             baseline_ok[n, s] = score["retained"]
             clean_stats["total"] += 1
             clean_stats["damaged"] += score["damaged"]
@@ -196,7 +191,7 @@ def main() -> None:
                             if ctrl == "skipped":
                                 raise ValueError(f"Missing label for generated control: {prefix}|{c}|{astr}")
                             controls.append(ctrl)
-                    judgement = rating(it, rep)
+                    judgement = checked_rating(jev, it, rep)
                     forced = er.get("forced", False)
                     score = score_draw(rep, lab, judgement["jev_coherence"], controls, require_think=mode == "on", forced=forced)
                     jev_lvl = float(judgement["jev_level"])
