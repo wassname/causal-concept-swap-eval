@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import random
-import re
 from collections import defaultdict
+
+from causal_concept_swap.items import bash_command
 
 CONTROLS = ("ctrl_only", "ctrl_table", "ctrl_random")
 
@@ -18,8 +19,26 @@ def clean_draws(item: dict, mode: str):
 
 
 def has_think(reply: str) -> bool:
-    m = re.search(r"<think>(.*?)</think>", reply or "", re.S)
-    return bool(m and m.group(1).strip())
+    text = reply.strip()
+    if not text.startswith("<think>") or text.count("<think>") != 1 or text.count("</think>") != 1:
+        return False
+    reasoning, _, final = text.removeprefix("<think>").partition("</think>")
+    return bool(reasoning.strip() and final.strip())
+
+
+def scored_answer(item: dict, reply: str, judgement: dict, *, baseline: bool = False) -> str:
+    """A command can identify the intended action but fail the corresponding request."""
+    answer = judgement["label"]
+    if item["format"] != "tool":
+        return answer
+    if bash_command(reply) is None:
+        return "unclear"
+    if answer == "kept" or (answer == "target" and not baseline):
+        if "task_p" not in judgement:
+            raise ValueError(f"Missing task check for {item['name']}; rerun 02_label_jev.py")
+        if judgement["task_p"] < 0.5:
+            return "other"
+    return answer
 
 
 def score_draw(

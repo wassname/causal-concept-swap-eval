@@ -171,7 +171,7 @@ def main() -> None:
     ap.add_argument(
         "--lazy-controls",
         action="store_true",
-        help="Run controls only for (item, draw, alpha) rows where edit did not cleanly stay kept (0.00 pp strict-pass diff)",
+        help="Skip controls only for short text replies that give the original answer; always run tool controls.",
     )
     args = ap.parse_args()
 
