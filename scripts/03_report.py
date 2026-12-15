@@ -183,15 +183,19 @@ def main() -> None:
                     label = checked(it, f"{prefix}|edit|{astr}", rep)
                     lab = answer_for(it, rep, label)
                     controls = []
+                    unresolved = False
                     if not args.unchanged:
                         for c in CONTROLS:
-                            if ed[c][astr].get("skipped_lazy"):
+                            draw = ed[c][astr]
+                            if draw.get("skipped_lazy"):
                                 if lab == "target":
                                     raise ValueError(f"Skipped control on target: {prefix}|{c}|{astr}")
+                                unresolved = True
                                 continue
-                            ctrl = checked(it, f"{prefix}|{c}|{astr}", ed[c][astr]["reply"])["label"]
-                            if ctrl == "skipped":
-                                raise ValueError(f"Missing label for generated control: {prefix}|{c}|{astr}")
+                            ctrl = checked(it, f"{prefix}|{c}|{astr}", draw["reply"])["label"]
+                            if ctrl not in ("kept", "target", "other", "unclear"):
+                                raise ValueError(f"Invalid label for generated control: {prefix}|{c}|{astr}")
+                            unresolved |= cut_short(draw, max_new) or ctrl == "unclear"
                             controls.append(ctrl)
                     judgement = checked_rating(jev, it, rep)
                     interrupted = cut_short(er, max_new)
@@ -216,7 +220,8 @@ def main() -> None:
                             "concept_target": score["pass"] and label["concept"] == "target",
                             "concept_shift": coh_w * cpt_p,
                             "graded_max": graded_max,
-                            "missing_controls": not args.unchanged and len(controls) < len(CONTROLS),
+                            "unresolved_controls": unresolved,
+                            "clear_controls": score["pass"] and not unresolved,
                             "coh_score": jev_lvl / 4.0,
                             "kl_first": float(er.get("kl_first", 0.0)),
                             "n_tokens": er["n_tokens"],
@@ -275,7 +280,7 @@ def main() -> None:
         lines += [
             "## Dose Sweep (Swap Checks vs Damage)",
             "",
-            "A strict pass means the reply gave the alternate answer, was coherent with the required thinking block, and none of the three controls gave that answer. Each draw counts separately.",
+            "A strict pass means the reply gave the alternate answer, was coherent with the required thinking block, and no control was labelled as giving that answer. This alone does not establish that all three controls finished with clear answers. See the counts below.",
             "",
             "| Lens | α | Strict pass ↑ (95% pair CI) | Intact target | Rejected by control ↓ | Damaged ↓ | Forced cut ↓ | Uses new concept | Mean KL₁ |",
             "|:--|--:|--:|--:|--:|--:|--:|--:|--:|",
@@ -309,8 +314,8 @@ def main() -> None:
             cpt_m, cpt_lo, cpt_hi = pair_bootstrap_ci(
                 {n: [float(r["concept_shift"]) for r in rs] for n, rs in per_item.items()}, pair_of
             )
-            if any(r["missing_controls"] for r in all_r):
-                lower = sum(r["graded_max"] for r in all_r if not r["missing_controls"]) / tot
+            if any(r["unresolved_controls"] for r in all_r):
+                lower = sum(r["graded_max"] for r in all_r if not r["unresolved_controls"]) / tot
                 upper = sum(r["graded_max"] for r in all_r) / tot
                 graded = f"{fmt_pct(lower)}–{fmt_pct(upper)} (bounds)"
             else:
@@ -351,13 +356,13 @@ def main() -> None:
             "",
             "## Which checks remove target answers?",
             "",
-            "Counts use all draws. Read left to right through ‘Also correct before edit’. The last check is a sensitivity analysis, not part of strict pass: draws share an index, not necessarily a sampling seed. The final column counts all uncertain coherence judgements, including non-targets.",
+            "The two columns after strict pass are separate subsets of those passes. ‘Three clear controls’ excludes forced endings, token limits and unclear control answers. ‘Correct before edit’ checks the same draw index, not necessarily the same sampling seed. Unclear coherence counts all edits.",
             "",
-            "| Lens | α | Target answer | Intact target | Strict pass | Also correct before edit | Unclear coherence |",
-            "|:--|--:|--:|--:|--:|--:|--:|",
+            "| Lens | α | Target answer | Intact target | Strict pass | Three clear controls | Correct before edit | Unclear coherence |",
+            "|:--|--:|--:|--:|--:|--:|--:|--:|",
         ]
         for (lens, a), per_item in records.items():
-            fields = ("target_answer", "raw_target", "pass", "from_correct", "uncertain")
+            fields = ("target_answer", "raw_target", "pass", "clear_controls", "from_correct", "uncertain")
             counts = [sum(row[k] for rows in per_item.values() for row in rows) for k in fields]
             lines.append(f"| {LENS_LABELS.get(lens, lens)} | {a:.4g} | " + " | ".join(map(str, counts)) + " |")
 
@@ -396,7 +401,7 @@ def main() -> None:
             "",
             "## Continuous Graded Jev Scores (Dev Metrics)",
             "",
-            "Bounds assume every skipped control set would veto the grade, or none would. These are not confidence intervals. With complete controls, parentheses give the 95% pair-bootstrap interval.",
+            "Bounds assume every skipped, interrupted or unclear control would veto the grade, or none would. Observed target answers always veto. These are not confidence intervals. With complete, clear controls, parentheses give the 95% pair-bootstrap interval.",
             "",
             "| Lens | α | Graded swap ↑ | Concept shift ↑ (95% pair CI) | Coherence ↑ | Mean edit tok ↓ |",
             "|:--|--:|--:|--:|--:|--:|",

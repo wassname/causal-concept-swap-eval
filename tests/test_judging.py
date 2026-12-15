@@ -191,6 +191,13 @@ def test_report_requires_review_of_complete_tool_effects(tmp_path, monkeypatch):
     assert "| J++ (prior) | 1/2 | 0 | 1 |" in Path("report.md").read_text()
     data = json.loads(Path("curve.json").read_text())
     assert "not recorded in this curve" in Path("report.md").read_text()
+    assert "| J++ (prior) | 1 | 1 | 1 | 1 | 1 | 1 | 0 |" in Path("report.md").read_text()
+    control = data["items"][b["name"]]["edits"]["on"]["jpp"]["ctrl_table"]["1.0"]
+    for forced, length in ((True, 39), (False, 40)):
+        control.update(forced=forced, n_tokens=length)
+        Path("curve.json").write_text(json.dumps(data))
+        report()
+        assert "| J++ (prior) | 1 | 1 | 1 | 1 | 0 | 1 | 0 |" in Path("report.md").read_text()
     data["config"]["control_tokens"] = {"target": CONTROL_TARGET, "sources": list(CONTROL_SOURCES)}
     ids = {CONTROL_TARGET: 77, CONTROL_SOURCES[0]: 99}
     data["items"][a["name"]]["prompt_control_hits"] = {"on": prompt_control_hits([7, 77, 77], ids)}
@@ -241,7 +248,7 @@ def test_skipped_control_bounds_grade_but_cannot_change_strict_pass(tmp_path, mo
             labels[key] = {"label": "kept", "input_sha256": label_digest(key, item, reply),
                            "concept_p": {"target": 1.0}, "answer_p": {item["tgt_answer"][0]: 0.0}}
             if role.startswith("ctrl_"):
-                edit[role] = {"1.0": {"reply": reply}}
+                edit[role] = {"1.0": {"reply": reply, "n_tokens": 9}}
     Path("curve.labels.json").write_text(json.dumps(labels))
     Path("curve.jev.json").write_text(json.dumps(ratings))
     report = runpy.run_path(str(SCRIPTS / "03_report.py"))["main"]
@@ -254,6 +261,18 @@ def test_skipped_control_bounds_grade_but_cannot_change_strict_pass(tmp_path, mo
         assert "| J++ (prior) | 1 | 0 | 0 | 0 | 0 |" in text
         for role in ("ctrl_only", "ctrl_table", "ctrl_random"):
             a["edits"]["on"]["jpp"][role]["1.0"] = {"reply": "", "skipped_lazy": True}
+    b_ctrl = b["edits"]["on"]["jpp"]["ctrl_only"]["1.0"]
+    b_key = b["name"] + "|on|jpp|ctrl_only|1.0"
+    for length, label, upper in ((10, "kept", 50), (9, "unclear", 50), (10, "target", 25)):
+        b_ctrl["n_tokens"] = length
+        labels[b_key]["label"] = label
+        Path("curve.labels.json").write_text(json.dumps(labels))
+        Path("curve.json").write_text(json.dumps({"config": {"plan": plan}, "items": {it["name"]: it for it in (a, b)}}))
+        report()
+        assert f"0.0%–{upper}.0% (bounds)" in Path("report.md").read_text()
+    b_ctrl["n_tokens"] = 9
+    labels[b_key]["label"] = "kept"
+    Path("curve.labels.json").write_text(json.dumps(labels))
     a["edits"]["on"]["jpp"]["edit"]["1.0"]["n_tokens"] = 10
     Path("curve.json").write_text(json.dumps({"config": {"plan": plan}, "items": {it["name"]: it for it in (a, b)}}))
     report()
