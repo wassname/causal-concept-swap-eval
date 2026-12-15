@@ -21,7 +21,7 @@ import json
 from pathlib import Path
 
 from causal_concept_swap.artifacts import command_reviews, label_digest, review_key
-from causal_concept_swap.items import control_answer_overlap, expand_pairs
+from causal_concept_swap.items import CONTROL_SOURCES, CONTROL_TARGET, control_answer_overlap, expand_pairs
 from causal_concept_swap.metrics import (
     CONTROLS,
     clean_draws,
@@ -249,6 +249,16 @@ def main() -> None:
         "",
     ]
 
+    if not args.unchanged and "control_tokens" in d["config"]:
+        if d["config"]["control_tokens"] != {"target": CONTROL_TARGET, "sources": list(CONTROL_SOURCES)}:
+            raise ValueError("Curve and scorer disagree on control tokens")
+        hits = {n: items[n]["prompt_control_hits"][mode] for n in names}
+        matches = [f"`{n}`: {', '.join(t.strip() for t in tokens)}" for n, tokens in hits.items() if tokens]
+        lines += [f"Control tokens in rendered prompts: {len(matches)}/{len(names)}. This checks token identity, not a causal effect.", ""]
+        if matches:
+            lines += ["; ".join(matches), ""]
+    elif not args.unchanged:
+        lines += ["Control tokens in rendered prompts: not recorded in this curve.", ""]
     overlaps = sorted({manifest[n]["pair"] for n in names if control_answer_overlap(manifest[n])})
     if overlaps or plan.get("historical_inputs"):
         lines += ["**Historical inputs: possible control overlap or invalid clue spans.**", ""]

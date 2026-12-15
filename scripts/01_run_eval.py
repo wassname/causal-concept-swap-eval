@@ -194,7 +194,8 @@ def main() -> None:
     run_md_path = OUT_DIR / f"{args.stage}_{args.tag}.run.md"
 
     bundles = [Path(p) for p in (args.lens_bundle, args.extra_lens_bundle) if p]
-    inputs = [plan, items, tools, str(Path(args.model_dir).resolve()), lazy_controls, args.prompts_per_batch,
+    control_tokens = {"target": uc.CONTROL_TARGET, "sources": list(uc.CONTROL_SOURCES)}
+    inputs = [plan, items, tools, control_tokens, str(Path(args.model_dir).resolve()), lazy_controls, args.prompts_per_batch,
               args.max_batch_rows, args.compact_every, [(str(p.resolve()), p.stat().st_mtime_ns) for p in bundles]]
     signature = digest(inputs)
     done_items = resume_items(ckpt_path, signature, restart=args.no_resume)
@@ -269,8 +270,9 @@ def main() -> None:
             assert len(ids) == 1, f"{s!r} -> {ids}"
             return ids[0]
 
-        table_id = tid(uc.CONTROL_TARGET)
-        rand_src = [tid(t) for t in uc.CONTROL_SOURCES]
+        control_ids = {t: tid(t) for t in (uc.CONTROL_TARGET, *uc.CONTROL_SOURCES)}
+        table_id = control_ids[uc.CONTROL_TARGET]
+        rand_src = [control_ids[t] for t in uc.CONTROL_SOURCES]
 
         def render(item: dict, think: bool) -> str:
             return tok.apply_chat_template(
@@ -650,6 +652,8 @@ def main() -> None:
                 clean_prompts = []
                 for it in mode_items:
                     p = prompt_ids_by_item[it["name"]]
+                    if not it["unchanged"]:
+                        recs[it["name"]].setdefault("prompt_control_hits", {})[mode] = uc.prompt_control_hits(p, control_ids)
                     for _ in range(n_samples):
                         clean_prompts.append(p)
                 clean_seed = (
@@ -914,6 +918,7 @@ def main() -> None:
             "new_tokens": plan.get("new_tokens", NEW_TOKENS),
             "follow_up": uc.FOLLOW_UP,
             "tools": tools,
+            "control_tokens": control_tokens,
             "plan": plan,
         },
         "items": {it["name"]: done_items[it["name"]] for it in items},

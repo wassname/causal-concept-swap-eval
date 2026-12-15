@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from causal_concept_swap.artifacts import digest, label_digest, resume_items
-from causal_concept_swap.items import expand_pairs
+from causal_concept_swap.items import CONTROL_SOURCES, CONTROL_TARGET, expand_pairs, prompt_control_hits
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 
@@ -129,7 +129,12 @@ def test_report_requires_review_of_complete_tool_effects(tmp_path, monkeypatch):
     report()
     assert "| J++ (prior) | 1/2 | 0 | 1 |" in Path("report.md").read_text()
     data = json.loads(Path("curve.json").read_text())
+    assert "not recorded in this curve" in Path("report.md").read_text()
+    data["config"]["control_tokens"] = {"target": CONTROL_TARGET, "sources": list(CONTROL_SOURCES)}
+    ids = {CONTROL_TARGET: 77, CONTROL_SOURCES[0]: 99}
+    data["items"][a["name"]]["prompt_control_hits"] = {"on": prompt_control_hits([7, 77, 77], ids)}
     b_item = data["items"][b["name"]]
+    b_item["prompt_control_hits"] = {"on": prompt_control_hits([7, 9], ids)}
     b_item["clean"]["on"]["forced"] = True
     b_item["edits"]["on"]["jpp"]["edit"]["1.0"]["forced"] = True
     Path("curve.json").write_text(json.dumps(data))
@@ -137,6 +142,7 @@ def test_report_requires_review_of_complete_tool_effects(tmp_path, monkeypatch):
     text = Path("report.md").read_text()
     assert "1/2 (50.0%) source-correct & intact; 1/2 (50.0%) damaged" in text
     assert "| J++ (prior) | 0/2 |" in text
+    assert "Control tokens in rendered prompts: 1/2" in text and f"`{a['name']}`: table" in text
     rows[0]["command"] += " different"
     Path("review.json").write_text(json.dumps(rows))
     with pytest.raises(ValueError, match="Move the previous template"):
