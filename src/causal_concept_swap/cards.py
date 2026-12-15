@@ -124,7 +124,7 @@ def _eligible(word: str, prompt_words: set[str]) -> bool:
     return bool(WORD_RE.match(word)) and word.lower() not in STOP_WORDS and word.lower() not in prompt_words
 
 
-def _span_contrast(rec: dict, twin: dict, layers: tuple[int, ...], lens: str) -> list[tuple[str, float]]:
+def _span_contrast(rec: dict, twin: dict, layers: tuple[int, ...], lens: str, *, prefix_only: bool = False) -> list[tuple[str, float]]:
     """Rank the original span minus 1.5× the alternate, without consulting edit directions."""
     my_rows = [r for r in rec["clue_rows"] if r["layer"] in layers and r["lens"] == lens and r["at"] not in ("\n", "<|im_end|>")]
     tw_rows = [r for r in twin["clue_rows"] if r["layer"] in layers and r["lens"] == lens and r["at"] not in ("\n", "<|im_end|>")]
@@ -133,7 +133,10 @@ def _span_contrast(rec: dict, twin: dict, layers: tuple[int, ...], lens: str) ->
         for i, w in enumerate(r["top"][:32], 1):
             key = w.strip().lower()
             tw_scores[key] = tw_scores.get(key, 0.0) + 1.0 / (i + 2)
-    prompt_words = set(re.findall(r"[a-z]+", rec["user"].lower()))
+    text = rec["user"]
+    if prefix_only:
+        text = text[:text.index(rec["clue"]) + len(rec["clue"])]
+    prompt_words = set(re.findall(r"[a-z]+", text.lower()))
     scores: dict[str, float] = {}
     best_form: dict[str, tuple[float, str]] = {}
     for r in my_rows:
@@ -151,9 +154,11 @@ def _span_contrast(rec: dict, twin: dict, layers: tuple[int, ...], lens: str) ->
 
 
 def blind_span_readout(
-    rec: dict, twin: dict, *, layers: tuple[int, ...] = (22, 26), lens: str = "jpp",
+    rec: dict, twin: dict, *, layers: tuple[int, ...] = (22, 26), lens: str = "jpp", prefix_only: bool = False,
 ) -> list[str]:
-    return [word for word, score in _span_contrast(rec, twin, layers, lens)[:6] if score > 0]
+    """Filter prompt words through the clue only when checking for later answer options."""
+    ranked = _span_contrast(rec, twin, layers, lens, prefix_only=prefix_only)
+    return [word for word, score in ranked[:6] if score > 0]
 
 
 def lead_miss_reason(lead: str, rec: dict, twin: dict) -> str:

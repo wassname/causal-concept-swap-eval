@@ -179,6 +179,13 @@ def render_screen_card(p: dict, rec_a: dict, rec_b: dict) -> list[str]:
         lead = p[side]["tokens"][0].strip()
         if not lead_in_top6(lead, top):
             flags.append(f"lead_not_in_top6_{side}={lead} ({lead_miss_reason(lead, rec, twin)})")
+        hits = answer_bypass_in_top(top, rec["answer"], rec["options"])
+        if hits:
+            flags.append(f"ans_in_top3_{side}={hits}")
+        prefix = blind_span_readout(rec, twin, prefix_only=True)
+        hidden = [w for w in answer_bypass_in_top(prefix, rec["answer"], rec["options"]) if w not in hits]
+        if hidden:
+            flags.append(f"ans_in_prefix_top3_{side}={hidden}")
         if rec.get("baseline_skipped"):
             flags.append(f"baseline_skipped_{side}={rec['baseline_skipped']}")
             continue
@@ -198,12 +205,6 @@ def render_screen_card(p: dict, rec_a: dict, rec_b: dict) -> list[str]:
         flags.append(f"baseline_a={out_a}")
     if not rec_b.get("baseline_skipped") and out_b != "kept":
         flags.append(f"baseline_b={out_b}")
-    bp_a = answer_bypass_in_top(top_a, p["a"]["answer"], p.get("options"), k=3)
-    bp_b = answer_bypass_in_top(top_b, p["b"]["answer"], p.get("options"), k=3)
-    if bp_a:
-        flags.append(f"ans_in_top3_a={bp_a}")
-    if bp_b:
-        flags.append(f"ans_in_top3_b={bp_b}")
 
     flag_str = f" | **Flags:** `{', '.join(flags)}`" if flags else ""
     lines = [

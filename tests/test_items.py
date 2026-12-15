@@ -257,6 +257,13 @@ def test_card_refuses_stale_screen_or_missing_layer(monkeypatch):
     card = render(pair, a, b)
     assert "lead_not_in_top6" not in card[1]
     assert f"{a['src_word']} ↔ {b['src_word']}" in card[8]
+    # The answer appears only after the clue. The display filter must not hide it from review.
+    rows = [dict(r, top=[" broth", *r["top"][:-1]]) for r in a["clue_rows"]]
+    hidden = dict(a, clue_rows=rows, baseline_skipped="readouts only")
+    assert blind_span_readout(hidden, b) == blind_span_readout(a, b)
+    assert blind_span_readout(hidden, b, prefix_only=True)[0] == " broth"
+    assert "ans_in_prefix_top3_a=[' broth']" in render(pair, hidden, b)[1]
+    assert "ans_in_prefix_top3" not in card[1]
     reverse = next(line for line in card if "Reverse swap" in line)
     assert all(f"`{token.strip()}`" in reverse for token in b["src"])
     assert f"→ `{a['src'][0].strip()}`" in reverse
