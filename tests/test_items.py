@@ -155,7 +155,8 @@ def test_card_refuses_stale_screen_or_missing_layer(monkeypatch):
     pair = json.loads(path.read_text())["pairs"][0]
     a, b = expand_pairs(path)[0][:2]
     for rec in (a, b):
-        rec["clue_rows"] = [{"layer": l, "lens": "jpp", "at": "x", "top": rec["src"]} for l in (22, 26)]
+        rec["clue_rows"] = [{"layer": layer, "lens": "jpp", "at": rec["clue"], "top": (rec["src"] + [" the"] * 32)[:32]}
+                            for layer in (22, 26)]
     assert lead_in_top6(" Red", ["red"]) and not lead_in_top6(" red", ["other"] * 6 + ["red"])
     assert not pairs_missing_leads([b, a])
     card = render(pair, a, b)
@@ -174,7 +175,7 @@ def test_card_refuses_stale_screen_or_missing_layer(monkeypatch):
     assert "We need to check the … (unfinished)" in card[7]
     assert "no final answer" in card[7] and "****" not in card[7]
     for row in b["clue_rows"]:
-        row["top"] = [" unrelated"]
+        row["top"] = [" unrelated"] + [" the"] * 31
     assert pairs_missing_leads([a, b]) == {pair["pair"]}
     for rec in (a, b):
         rec["baseline_skipped"] = "missing lead in pair"
@@ -186,6 +187,31 @@ def test_card_refuses_stale_screen_or_missing_layer(monkeypatch):
         render(pair, a, dict(b, user="stale"))
     with pytest.raises(ValueError, match="missing J\\+\\+ clue"):
         render(pair, dict(a, clue_rows=a["clue_rows"][:1]), b)
+
+
+def test_card_requires_complete_matching_clue_spans(monkeypatch):
+    scripts = ROOT / ".agents/skills/concept-swap-eval/scripts"
+    monkeypatch.syspath_prepend(str(scripts))
+    check = runpy.run_path(str(scripts / "spot_check_cards.py"))["check_clue_rows"]
+    rows = [{"layer": layer, "lens": "jpp", "pos": pos, "at": token, "top": [" word"] * 32}
+            for layer in (22, 26) for pos, token in enumerate([" pitch", " black"], 8)]
+    item = dict(user="in the pitch black.", clue="pitch black", clue_rows=rows, readout_prefix_len=10)
+    check("p.a", item)
+    legacy = [dict(r, pos=None, at=t) for r in rows[::2] for t in (" pitch black", "\n")]
+    check("p.a", dict(user=item["user"], clue=item["clue"], clue_rows=legacy))
+    with pytest.raises(ValueError, match="different clue tokens"):
+        check("p.a", dict(item, clue_rows=rows[1:]))
+    with pytest.raises(ValueError, match="positions"):
+        check("p.a", dict(item, clue_rows=[rows[i] for i in (0, 0, 1, 2, 2, 3)]))
+    with pytest.raises(ValueError, match="declared clue"):
+        check("p.a", dict(item, clue_rows=rows[1::2]))
+    with pytest.raises(ValueError, match="top 32"):
+        check("p.a", dict(item, clue_rows=[dict(rows[0], top=[" word"]), *rows[1:]]))
+    extra = [dict(rows[0], pos=7, at=" the"), *rows[:2], dict(rows[2], pos=7, at=" the"), *rows[2:]]
+    with pytest.raises(ValueError, match="declared clue"):
+        check("p.a", dict(item, clue_rows=extra))
+    split = [dict(r, at=" �" if r["pos"] == 8 else "�") for r in rows]
+    check("p.a", dict(item, user="22 ÷ 2", clue="÷", clue_rows=split, readout_text=" ÷"))
 
 
 def test_outcome_parser_text_chess_and_tool():

@@ -57,6 +57,36 @@ def get_clean_reply(rec: dict) -> str:
     return str(rec.get("clean_reply", ""))
 
 
+def check_clue_rows(name: str, rec: dict) -> None:
+    spans = []
+    for layer in (22, 26):
+        rows = [r for r in rec["clue_rows"] if r["lens"] == "jpp" and r["layer"] == layer]
+        if not rows or any(len(r["top"]) != 32 for r in rows):
+            raise ValueError(f"{name}: missing J++ clue ranks at layer {layer} (expected top 32)")
+        spans.append([(r.get("pos"), r["at"]) for r in rows])
+    if spans[0] != spans[1]:
+        raise ValueError(f"{name}: J++ layers cover different clue tokens")
+    positions, tokens = zip(*spans[0])
+    if any(pos is not None for pos in positions) or "readout_prefix_len" in rec:
+        start = positions[0]
+        if (start is None or start < 0 or positions != tuple(range(start, start + len(tokens)))
+                or rec.get("readout_prefix_len", positions[-1] + 1) != positions[-1] + 1):
+            raise ValueError(f"{name}: inconsistent J++ clue positions")
+    elif tokens[-1] == "\n" and not rec["clue"].endswith("\n"):
+        # Historical screens include a terminal newline excluded from pooling.
+        tokens = tokens[:-1]
+    if not tokens:
+        raise ValueError(f"{name}: empty J++ clue span")
+    text = "".join(tokens)
+    # A UTF-8 character can occupy several individually undecodable tokens.
+    if "�" in text:
+        text = rec.get("readout_text", "")
+    elif rec["clue"] in text[len(tokens[0]):] or rec["clue"] in text[:-len(tokens[-1])]:
+        raise ValueError(f"{name}: J++ tokens extend beyond the declared clue")
+    if rec["clue"] not in text or text.strip() not in rec["user"]:
+        raise ValueError(f"{name}: J++ tokens do not cover the declared clue")
+
+
 def render_screen_card(p: dict, rec_a: dict, rec_b: dict) -> list[str]:
     for side, other, rec in (("a", "b", rec_a), ("b", "a", rec_b)):
         expected = {
@@ -75,9 +105,7 @@ def render_screen_card(p: dict, rec_a: dict, rec_b: dict) -> list[str]:
         for key, value in metadata.items():
             if key in rec and rec[key] != value:
                 raise ValueError(f"{p['pair']}.{side}: screen and manifest disagree on {key}")
-        layers = {r["layer"] for r in rec["clue_rows"] if r["lens"] == "jpp" and r["top"]}
-        if not {22, 26} <= layers:
-            raise ValueError(f"{p['pair']}.{side}: missing J++ clue readout at layer 22 or 26")
+        check_clue_rows(metadata["name"], rec)
     top_a = dedup_tokens(blind_span_readout(rec_a, rec_b, layers=(22, 26), lens="jpp"), 6)
     top_b = dedup_tokens(blind_span_readout(rec_b, rec_a, layers=(22, 26), lens="jpp"), 6)
 

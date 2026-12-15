@@ -53,6 +53,7 @@ def main():
         prefix, positions = clue_prefix(enc.input_ids, enc.offset_mapping, start, start + len(clue))
         item["prompt_ids"] = enc.input_ids
         item["readout_prefix_len"] = len(prefix)
+        item["readout_text"] = tok.decode(prefix[positions[0]:])
         ids = torch.tensor([prefix], device="cuda")
         hs = model.model(input_ids=ids, use_cache=False, output_hidden_states=True).hidden_states
         item["clue_rows"] = []
