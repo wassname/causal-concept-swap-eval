@@ -76,6 +76,13 @@ def test_clean_draws_through_judges_and_report(tmp_path, monkeypatch):
         report()
 
 
+def test_coherence_request_includes_the_middle_of_long_replies():
+    start, end = "a" * 6000, "b" * 6000
+    text = start + "middle of the reasoning" + end
+    assert coherence_request(text)["state"]["excerpt"] == text
+    assert digest(coherence_request(text)) != digest(coherence_request(start + "changed" + end))
+
+
 def test_resume_does_not_mix_configurations(tmp_path):
     path = tmp_path / "checkpoint.jsonl"
     a, b = digest({"temperature": 0.7}), digest({"temperature": 0.8})
