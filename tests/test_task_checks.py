@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from causal_concept_swap.items import bash_command, literal_option, needs_controls
+from causal_concept_swap.items import bash_command, literal_option, needs_controls, unknown_long_option
 from causal_concept_swap.metrics import has_think, score_draw, scored_answer, supported_swap
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
@@ -26,6 +26,15 @@ TOOL = {"format": "tool", "name": "notes.a", "user": "Read the last five lines."
 def test_invalid_tool_call_cannot_pass_even_with_a_stale_target_label(bad):
     assert bash_command(bad) is None
     assert scored_answer(TOOL, bad, {"label": "target", "task_p": 1}) == "unclear"
+
+
+def test_invalid_gnu_option_overrides_a_confident_task_judgement():
+    for command in ("df -h --sort=-%used", "wc --count-words file", "head --rows=3 notes.txt"):
+        reply = CALL.replace("head -n 5 notes.txt", command)
+        assert scored_answer(TOOL, reply, {"label": "target", "task_p": 0.99}) == "other"
+        assert scored_answer(TOOL, reply, {"label": "kept", "task_p": 0.99}, baseline=True) == "other"
+    for command in ("df --output=avail", "du --max-depth=1", "head -- --rows", "df | sort --reverse"):
+        assert unknown_long_option(command) is None
 
 
 def test_thinking_requires_one_complete_block_and_a_final_answer():
@@ -52,6 +61,8 @@ def test_check_exact_command_against_the_right_prompt(monkeypatch):
     assert seen[1]["reply"] == reply and result["supports_p"] == 0.1
     assert scored_answer(TOOL, reply, result) == "other"
     assert scored_answer(TOOL, reply, dict(result, task_p=0.99)) == "target"
+    assert scored_answer(TOOL, reply, dict(result, task_p=0.99), reviewed=False) == "other"
+    assert scored_answer(TOOL, reply, result, reviewed=True) == "target"
     with pytest.raises(ValueError, match="Missing task check"):
         scored_answer(TOOL, reply, label)
     assert judge(TOOL, reply, False, "ctrl_table") == label

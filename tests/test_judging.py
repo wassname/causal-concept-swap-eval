@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+from causal_concept_swap.artifacts import digest, label_digest, resume_items
 from causal_concept_swap.items import expand_pairs
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
@@ -32,7 +33,8 @@ def test_clean_draws_through_judges_and_report(tmp_path, monkeypatch):
     label = runpy.run_path(str(SCRIPTS / "02_label_jev.py"))
     jobs = list(label["jobs"](["curve"]))
     assert [r for _, _, _, r, _ in jobs] == replies
-    labels = {key: {"label": "kept" if r.endswith("volunteer") else "other"} for _, key, _, r, _ in jobs}
+    labels = {key: {"label": "kept" if r.endswith("volunteer") else "other", "input_sha256": label_digest(key, it, r)}
+              for _, key, it, r, _ in jobs}
     curve.with_suffix(".labels.json").write_text(json.dumps(labels))
     judge = runpy.run_path(str(SCRIPTS / "06_judge_coherence.py"))
 
@@ -49,6 +51,12 @@ def test_clean_draws_through_judges_and_report(tmp_path, monkeypatch):
     )
     report()
     assert "1/3 (33.3%) source-correct & intact; 1/3 (33.3%) damaged" in Path("report.md").read_text()
+    stale = dict(labels)
+    stale["p.a|on|clean:s1"] = labels["p.a|on|clean"]
+    curve.with_suffix(".labels.json").write_text(json.dumps(stale))
+    with pytest.raises(ValueError, match="Stale label"):
+        report()
+    curve.with_suffix(".labels.json").write_text(json.dumps(labels))
     pair["a"]["user"] += " Changed prompt."
     Path("changed.json").write_text(json.dumps({"pairs": [pair], "tools": []}))
     sys.argv[3] = "changed.json"
@@ -60,6 +68,72 @@ def test_clean_draws_through_judges_and_report(tmp_path, monkeypatch):
         report()
     curve.with_suffix(".labels.json").write_text("{}")
     with pytest.raises(KeyError, match="clean"):
+        report()
+
+
+def test_resume_does_not_mix_configurations(tmp_path):
+    path = tmp_path / "checkpoint.jsonl"
+    a, b = digest({"temperature": 0.7}), digest({"temperature": 0.8})
+    assert resume_items(path, a, restart=False) == {}
+    with path.open("a") as f:
+        f.write('{"name":"a"}\n')
+    assert set(resume_items(path, a, restart=False)) == {"a"}
+    with pytest.raises(ValueError, match="incompatible checkpoint"):
+        resume_items(path, b, restart=False)
+    assert resume_items(path, b, restart=True) == {}
+    assert resume_items(path, b, restart=False) == {}
+
+
+def test_report_requires_review_of_complete_tool_effects(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    raw = json.loads((SCRIPTS.parent / "data/holdout_pairs.json").read_text())
+    pair = next(p for p in raw["pairs"] if p["format"] == "tool")
+    Path("pairs.json").write_text(json.dumps({"pairs": [pair], "tools": raw["tools"]}))
+    a, b = expand_pairs(Path("pairs.json"))[0]
+    plan = {"prompts": {"on": [a["name"], b["name"]]}, "lenses": ["jpp"], "alphas": {"on": {"jpp": [1.0]}}}
+    labels, ratings = {}, {}
+    for item, twin in [(a, b), (b, a)]:
+        item["alternate_user"] = twin["user"]
+        edits = {}
+        for role in ["clean", "edit", "ctrl_only", "ctrl_table", "ctrl_random"]:
+            command = "example " + role
+            reply = '<think>reason</think><tool_call>{"name":"bash","arguments":{"command":"' + command + '"}}</tool_call>'
+            key = item["name"] + "|on|"
+            if role == "clean":
+                key += "clean"
+                item["clean"] = {"on": {"reply": reply}}
+            else:
+                key += f"jpp|{role}|1.0"
+                edits[role] = {"1.0": {"reply": reply}}
+            labels[key] = {"label": "target" if role == "edit" else "kept", "input_sha256": label_digest(key, item, reply),
+                           "task_p": 0.99, "concept": "target", "supports_p": 0.9, "concept_p": None, "answer_p": None}
+            ratings[f"User: {item['user']}\nAssistant: {reply}"] = {"jev_coherence": "coherent", "jev_level": 4}
+        item["edits"] = {"on": {"jpp": edits}}
+    Path("curve.json").write_text(json.dumps({"config": {"plan": plan}, "items": {it["name"]: it for it in (a, b)}}))
+    Path("curve.labels.json").write_text(json.dumps(labels))
+    Path("curve.jev.json").write_text(json.dumps(ratings))
+    report = runpy.run_path(str(SCRIPTS / "03_report.py"))["main"]
+    monkeypatch.setattr(sys, "argv", ["report", "curve.json", "--pairs", "pairs.json", "--out", "report.md"])
+    with pytest.raises(ValueError, match="Review 4 commands"):
+        report()
+    assert not Path("report.md").exists()
+    rows = json.loads(Path("curve.pending-tools.json").read_text())
+    assert all(set(r) == {"request", "command", "complete"} for r in rows)
+    sys.argv.extend(["--tool-review", "review.json"])
+    Path("review.json").write_text(json.dumps(rows))
+    with pytest.raises(ValueError, match="unfinished"):
+        report()
+    for row in rows:
+        row["complete"] = row["command"] == "example clean" or row["request"] == a["user"]
+    Path("review.json").write_text(json.dumps(rows))
+    report()
+    assert "| J++ (prior) | 1/2 | 0 | 1 |" in Path("report.md").read_text()
+    rows[0]["command"] += " different"
+    Path("review.json").write_text(json.dumps(rows))
+    with pytest.raises(ValueError, match="Move the previous template"):
+        report()
+    Path("curve.pending-tools.json").unlink()
+    with pytest.raises(ValueError, match="Review 1 commands"):
         report()
 
 

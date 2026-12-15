@@ -19,7 +19,6 @@ from __future__ import annotations
 
 import argparse
 import gc
-import importlib.util
 import json
 import subprocess
 import sys
@@ -36,9 +35,9 @@ _SRC_DIR = str(Path(__file__).resolve().parents[1] / "src")
 if _SRC_DIR not in sys.path:
     sys.path.insert(0, _SRC_DIR)
 
+from causal_concept_swap.artifacts import digest, resume_items  # noqa: E402
 from causal_concept_swap.editing import (  # noqa: E402
     FUSED_RANK1_RULES,
-    KNOWN_EDIT_RULES,
     FusedLegacyPinvContext,
     FusedRank1Context,
     base_lens,
@@ -46,7 +45,6 @@ from causal_concept_swap.editing import (  # noqa: E402
     compute_edit_delta,
     part_of,
     rule_of,
-    strip_rule_suffix,
 )
 
 MODEL_SNAPSHOT = (
@@ -178,9 +176,6 @@ def main() -> None:
     t_start = time.perf_counter()
     uc = load_uc_module()
     items, tools = uc.expand_pairs(Path(args.pairs))
-    for it in items:
-        assert not uc.seen_tokens(it), (it["name"], uc.seen_tokens(it))
-        assert not uc.seen_in_output(it), (it["name"], uc.seen_in_output(it))
     if args.names:
         keep = set(Path(args.names).read_text().split())
         assert keep <= {it["name"] for it in items}, keep - {it["name"] for it in items}
@@ -188,6 +183,11 @@ def main() -> None:
     if args.limit > 0:
         items = items[: args.limit]
 
+    for it in items:
+        uc.check_swap_tokens(it)
+        leaks = uc.seen_tokens(it) + uc.seen_in_output(it)
+        if leaks:
+            raise ValueError(f"{it['name']}: leaked swap tokens {leaks}")
     plan = json.loads(Path(args.plan).read_text())
     if args.n_samples is not None:
         plan["n_samples"] = int(args.n_samples)
@@ -198,13 +198,12 @@ def main() -> None:
     ckpt_path = OUT_DIR / f"{args.stage}_{args.tag}.ckpt.jsonl"
     run_md_path = OUT_DIR / f"{args.stage}_{args.tag}.run.md"
 
-    done_items: dict[str, dict] = {}
-    if ckpt_path.exists() and not args.no_resume:
-        for line in ckpt_path.read_text().splitlines():
-            if line.strip():
-                rec = json.loads(line)
-                done_items[rec["name"]] = rec
-        print(f"Resumed {len(done_items)}/{len(items)} items from {ckpt_path}", flush=True)
+    bundles = [Path(p) for p in (args.lens_bundle, args.extra_lens_bundle) if p]
+    inputs = [plan, items, tools, str(Path(args.model_dir).resolve()), lazy_controls, args.prompts_per_batch,
+              args.max_batch_rows, args.compact_every, [(str(p.resolve()), p.stat().st_mtime_ns) for p in bundles]]
+    signature = digest(inputs)
+    done_items = resume_items(ckpt_path, signature, restart=args.no_resume)
+    print(f"Resumed {len(done_items)}/{len(items)} items from {ckpt_path}", flush=True)
 
     pending = [it for it in items if it["name"] not in done_items]
     if not pending:
@@ -275,8 +274,8 @@ def main() -> None:
             assert len(ids) == 1, f"{s!r} -> {ids}"
             return ids[0]
 
-        table_id = tid(" table")
-        rand_src = [tid(" chair"), tid(" cloud"), tid(" brick")]
+        table_id = tid(uc.CONTROL_TARGET)
+        rand_src = [tid(t) for t in uc.CONTROL_SOURCES]
 
         def render(item: dict, think: bool) -> str:
             return tok.apply_chat_template(
@@ -718,8 +717,6 @@ def main() -> None:
                         plan["methods"][lens] if isinstance(plan["methods"], dict) else plan["methods"]
                     )
                     alphas = tuple(plan["alphas"][mode][lens])
-                    nA = len(alphas)
-                    R_one = len(methods) * nA
 
                     # 2. Held edits per lens (batched across mode_items; supports --lazy-controls!)
                     item_by_name = {it["name"]: it for it in mode_items}

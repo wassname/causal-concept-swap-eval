@@ -4,7 +4,7 @@ import argparse
 import json
 from pathlib import Path
 
-from causal_concept_swap.items import expand_pairs
+from causal_concept_swap.items import check_swap_tokens, expand_pairs
 from causal_concept_swap.metrics import CONTROLS
 
 
@@ -22,6 +22,10 @@ def main():
     items, _ = expand_pairs(args.pairs)
     (unchanged,) = {it["unchanged"] for it in items}
     names = [it["name"] for it in items]
+    if len(names) != len(set(names)) or args.samples < 1 or args.max_new < 1:
+        parser.error("Require distinct prompts and positive samples and max-new")
+    for item in items:
+        check_swap_tokens(item)
     alphas = {}
     for spec in args.lens:
         lens, values = spec.split("=")
