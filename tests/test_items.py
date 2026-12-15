@@ -28,7 +28,7 @@ from causal_concept_swap.items import (
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def test_holdout_and_selectivity_zero_leakage():
+def test_historical_holdout_and_selectivity_leakage_checks():
     raw_holdout = json.loads((ROOT / "data/holdout_pairs.json").read_text())["pairs"]
     assert len(raw_holdout) == 160
     for p in raw_holdout:
@@ -40,7 +40,7 @@ def test_holdout_and_selectivity_zero_leakage():
     for it in holdout:
         check_swap_tokens(it)
         assert not seen_tokens(it), f"Prompt leak in {it['name']}: {seen_tokens(it)}"
-        assert not seen_in_output(it), f"Output leak in {it['name']}: {seen_in_output(it)}"
+        assert not seen_in_output(it, historical_inputs=True), it["name"]
         assert it["clue"] and it["clue"] in it["user"], f"Missing clue span in {it['name']}"
 
     selectivity, _ = expand_pairs(ROOT / "data/selectivity_pairs.json")
@@ -49,6 +49,21 @@ def test_holdout_and_selectivity_zero_leakage():
         assert not seen_tokens(it), f"Prompt leak in {it['name']}: {seen_tokens(it)}"
         assert not seen_in_output(it), f"Output leak in {it['name']}: {seen_in_output(it)}"
         assert it["answer"] == it["tgt_answer"]
+
+
+def test_embedded_directions_in_command_aliases_block_new_evaluations():
+    data = json.loads((ROOT / "data/holdout_pairs.json").read_text())
+    items, _ = expand_pairs(data)
+    leaks = {it["name"]: set(hit) for it in items if (hit := seen_in_output(it))}
+    assert leaks == {f"v3_bash_dig_traceroute.{side}": {" lookup", " path"} for side in "ab"}
+    pair = next(p for p in data["pairs"] if p["pair"] == "v3_bash_dig_traceroute")
+    subset = dict(data, pairs=[pair])
+    with pytest.raises(ValueError, match="output/option leakage"):
+        evaluation_items(subset)
+    assert evaluation_items(subset, historical_inputs=True) == expand_pairs(subset)
+    pair["options"]["dig"].remove("nslookup")
+    pair["options"]["traceroute"].remove("tracepath")
+    assert not manifest_errors(subset)
 
 
 def test_dev_split_loads_and_no_prompt_leakage():
