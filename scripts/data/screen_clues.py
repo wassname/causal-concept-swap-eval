@@ -23,7 +23,9 @@ def main():
     ap.add_argument("--bundle", type=Path, default=Path(".local/rebuilt/published.pt"))
     ap.add_argument("--batch", type=int, default=16)
     ap.add_argument("--max-new", type=int, default=1536)
-    ap.add_argument("--require-leads", action="store_true", help="Skip both baselines unless both leading directions appear in their J++ top six")
+    mode = ap.add_mutually_exclusive_group()
+    mode.add_argument("--require-leads", action="store_true", help="Skip both baselines unless both leading directions appear in their J++ top six")
+    mode.add_argument("--readouts-only", action="store_true", help="Recheck J++ without generating or scoring any replies")
     args = ap.parse_args()
     if errors := manifest_errors(json.loads(args.pairs.read_text())):
         raise ValueError("\n".join(errors))
@@ -65,11 +67,11 @@ def main():
     skipped = pairs_missing_leads(items) if args.require_leads else set()
     eligible = []
     for item in items:
-        if item["pair"] in skipped:
-            item["baseline_skipped"] = "missing lead in pair"
+        if args.readouts_only or item["pair"] in skipped:
+            item["baseline_skipped"] = "readouts only" if args.readouts_only else "missing lead in pair"
         else:
             eligible.append(item)
-    print(f"Read {len(items)} spans at {LAYERS}; generating {len(eligible)} baselines; skipped {len(skipped)} pairs", flush=True)
+    print(f"Read {len(items)} spans at {LAYERS}; generating {len(eligible)} baselines; skipped {(len(items) - len(eligible)) // 2} pairs", flush=True)
     for i in range(0, len(eligible), args.batch):
         chunk = eligible[i:i + args.batch]
         texts = [prompts[it["name"]] for it in chunk]
