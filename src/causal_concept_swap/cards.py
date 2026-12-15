@@ -36,6 +36,10 @@ def format_answer_cell(ans: str) -> str:
         command = bash_command(ans)
         if command is None:
             return f"invalid tool call: `{md_esc(ans)}`"
+        before, _, rest = ans.partition("<tool_call>")
+        _, _, after = rest.partition("</tool_call>")
+        if before.strip() or after.strip() or "`" in command or "\n" in command:
+            return "<br>".join(f"<code>{_code_html(part, '')}</code>" for part in (before.strip(), command, after.strip()) if part)
         return f"`{md_esc(command)}`"
     clean = ans.strip()
     clean = re.sub(r"^\*{1,2}\s*Answer\s*:?\s*\*{0,2}\s*", "", clean, flags=re.I)

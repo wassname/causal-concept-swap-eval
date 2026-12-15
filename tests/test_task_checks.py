@@ -35,6 +35,14 @@ def test_card_does_not_hide_a_second_tool_call():
     assert "invalid tool call" in cell and "head" in cell and "tail" in cell
 
 
+def test_card_preserves_claims_around_a_valid_command():
+    answer = "Read the last `five` records.\n" + CALL + "\nChecked <a|b>."
+    cell = format_answer_cell(answer)
+    assert cell.index("last `five`") < cell.index("head -n 5 notes.txt") < cell.index("Checked &lt;a&#124;b&gt;")
+    assert "|" not in cell and "\n" not in cell
+    assert bash_command(answer) == "head -n 5 notes.txt"
+
+
 def test_forced_thinking_closure_is_not_an_intact_reply():
     reply = "<think>Out of time. I should answer now.</think>north"
     assert not cut_short({"forced": False, "n_tokens": 39}, 40)
