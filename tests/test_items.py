@@ -20,6 +20,7 @@ from causal_concept_swap.items import (
     manifest_errors,
     needs_controls,
     outcome,
+    seed_identity,
     seen_in_output,
     seen_tokens,
     token_id_errors,
@@ -186,14 +187,25 @@ def test_repaired_candidates_are_not_an_evaluation_split(tmp_path):
 def test_reserve_covers_each_category_without_reusing_split_seeds():
     reserve = json.loads((ROOT / "data/drafts/reserve_pairs.json").read_text())
     splits = [json.loads((ROOT / f"data/{name}_pairs.json").read_text()) for name in ("holdout", "dev", "selectivity")]
-    seeds = {p.get("seed_id") for split in splits for p in split["pairs"]}
-    assert not seeds.intersection(p["seed_id"] for p in reserve["pairs"])
+    seeds = {seed_identity(p) for split in splits for p in split["pairs"] if p.get("seed_id")}
+    assert not seeds.intersection(map(seed_identity, reserve["pairs"]))
     assert {p["category"] for p in reserve["pairs"]} == {p["category"] for p in splits[0]["pairs"]}
     repairs = runpy.run_path(str(ROOT / "scripts/data/repair_candidates.py"))["candidates"](splits[0])
     assert repairs["tools"] == reserve["tools"]
     combined = dict(repairs, pairs=repairs["pairs"] + reserve["pairs"])
     assert not manifest_errors(combined)
     assert all(p["prelocked_tokens"] is False for p in combined["pairs"])
+
+
+def test_same_bashbench_task_cannot_be_reused_under_the_code_prefix():
+    data = json.loads((ROOT / "data/drafts/reserve_pairs.json").read_text())
+    a, b = data["pairs"][:2]
+    a.update(seed_source="Eccentricity/bashbench2", seed_id="bashbench2:6935769")
+    b.update(seed_source=a["seed_source"], seed_id="bashbench2_code:6935769")
+    errors = manifest_errors(dict(data, pairs=[a, b]))
+    assert len(errors) == 1 and "duplicate external seed" in errors[0]
+    b["seed_id"] = "bashbench2_code:6935770"
+    assert not manifest_errors(dict(data, pairs=[a, b]))
 
 
 def test_shared_suffix_cannot_repeat_a_clue():
