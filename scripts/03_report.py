@@ -79,6 +79,14 @@ def fmt_pct(x: float, ci: tuple[float, float] | None = None) -> str:
     return f"{100.0 * x:.1f}% ({100.0 * ci[0]:.1f}–{100.0 * ci[1]:.1f}%)"
 
 
+def damage_comparison(first: float, second: float) -> str:
+    gap = 100 * (first - second)
+    text = f"Damage: {fmt_pct(first)} vs {fmt_pct(second)} ({gap:+.1f} pp)."
+    if round(abs(gap), 10) > 2:
+        text += " **Damage differs by more than 2 points.** Check the lower-damage method at a higher dose before comparing."
+    return text
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description="Summarize and audit a v2 unseen-concept swap run.")
     ap.add_argument("curve_json", help="Path to curve_<tag>.json")
@@ -419,18 +427,28 @@ def main() -> None:
         # 2. Best pass under 10% and 20% damage caps + paired wide_pooled vs jpp delta
         lines += [
             "",
-            "## Matched-Damage Headline Comparison",
+            "## Best observed pass rates under each damage cap",
             "",
-            "| Lens | Best α (dmg ≤ 10%) | Pass @ dmg ≤ 10% ↑ | Best α (dmg ≤ 20%) | Pass @ dmg ≤ 20% ↑ |",
+            "A common cap does not match damage rates. These draws select the doses and estimate their scores. "
+            "The intervals hold the selected doses fixed.",
+            "",
+            "| Lens | Strict pass ↑ (95% pair CI) | Damage ↓ | Cap | α |",
             "|:--|--:|--:|--:|--:|",
         ]
-        for lens in lenses:
-            a10, a20 = best_under_10[lens], best_under_20[lens]
-            s10 = fmt_pct(dose_metrics[(lens, a10)]["pass"], dose_metrics[(lens, a10)]["pass_ci"]) if a10 is not None else "none"
-            s20 = fmt_pct(dose_metrics[(lens, a20)]["pass"], dose_metrics[(lens, a20)]["pass_ci"]) if a20 is not None else "none"
-            lines.append(
-                f"| {LENS_LABELS.get(lens, lens)} | {a10 if a10 is not None else '–'} | {s10} | {a20 if a20 is not None else '–'} | {s20} |"
-            )
+        for cap, choices in ((10, best_under_10), (20, best_under_20)):
+            def pass_rate(lens):
+                a = choices[lens]
+                return dose_metrics[lens, a]["pass"] if a is not None else -1
+
+            for lens in sorted(lenses, key=pass_rate, reverse=True):
+                a = choices[lens]
+                name = LENS_LABELS.get(lens, lens)
+                if a is None:
+                    lines.append(f"| {name} | No qualifying dose | – | {cap}% | – |")
+                    continue
+                metrics = dose_metrics[lens, a]
+                rate = fmt_pct(metrics["pass"], metrics["pass_ci"])
+                lines.append(f"| {name} | {rate} | {fmt_pct(metrics['damaged'])} | {cap}% | {a} |")
 
         # Paired difference wide_pooled vs jpp at best <=20%
         if best_under_20.get("wide_pooled") is not None and best_under_20.get("jpp") is not None:
@@ -446,7 +464,8 @@ def main() -> None:
             lines.append("")
             lines.append(
                 f"**Paired Δ (Pre-proj. R-lens @ α={aw} minus J++ @ α={aj}):** "
-                f"{100*dm:+.1f} pp (95% pair-bootstrap CI: {100*dlo:+.1f} to {100*dhi:+.1f} pp)."
+                f"{100*dm:+.1f} pp (95% pair-bootstrap CI: {100*dlo:+.1f} to {100*dhi:+.1f} pp). "
+                + damage_comparison(dose_metrics["wide_pooled", aw]["damaged"], dose_metrics["jpp", aj]["damaged"])
             )
 
         # 3. Category breakdown + floor/ceiling discrimination audit

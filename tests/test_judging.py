@@ -227,6 +227,13 @@ def test_report_requires_review_of_complete_tool_effects(tmp_path, monkeypatch):
         report()
 
 
+def test_common_cap_does_not_imply_matched_damage():
+    compare = runpy.run_path(str(SCRIPTS / "03_report.py"))["damage_comparison"]
+    assert "higher dose" in compare(.15, .11)
+    assert "higher dose" in compare(.11, .15)
+    assert compare(.11, .09) == "Damage: 11.0% vs 9.0% (+2.0 pp)."
+
+
 def test_skipped_control_bounds_grade_but_cannot_change_strict_pass(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     raw = json.loads((SCRIPTS.parent / "data/drafts/reserve_pairs.json").read_text())
@@ -258,6 +265,7 @@ def test_skipped_control_bounds_grade_but_cannot_change_strict_pass(tmp_path, mo
         report()
         text = Path("report.md").read_text()
         assert f"| J++ (prior) | 1 | {expected} |" in text
+        assert "| J++ (prior) | 0.0% (0.0–0.0%) | 0.0% | 20% | 1.0 |" in text
         assert "| J++ (prior) | 1 | 0 | 0 | 0 | 0 |" in text
         for role in ("ctrl_only", "ctrl_table", "ctrl_random"):
             a["edits"]["on"]["jpp"][role]["1.0"] = {"reply": "", "skipped_lazy": True}
@@ -284,6 +292,7 @@ def test_skipped_control_bounds_grade_but_cannot_change_strict_pass(tmp_path, mo
     report()
     assert "| J++ (prior) | 1 | 25.0%–25.0% (bounds) |" in Path("report.md").read_text()
     assert "Control hit rate not assessed" in Path("report.md").read_text()
+    assert "| J++ (prior) | No qualifying dose | – | 20% | – |" in Path("report.md").read_text()
 
 
 def test_choice_and_clarity_receive_unclipped_text(monkeypatch):
