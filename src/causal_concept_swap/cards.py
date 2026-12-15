@@ -1,4 +1,4 @@
-"""Three-column human- and agent-readable concept swap card renderer (Role | Text | Answer)."""
+"""Concept swap card renderer: a 3-row Gurnee-style headline (prompt, swap, answer) plus collapsed evidence tables."""
 
 from __future__ import annotations
 
@@ -23,6 +23,7 @@ LENS_DISPLAY = [
     ("wide_pooled", "Pre-proj. R-lens"),
     ("gain_uc_jpp__pos_sign_guarded", "Gain-folded J++ (pos-sg)"),
 ]
+HEADLINE_LENS = "gain_uc_jpp__pos_sign_guarded"  # fixed for every card, so the headline is not picked per card
 
 
 def visible_tok(s: str) -> str:
@@ -203,13 +204,31 @@ def highlight_concept_words(text: str, pat: re.Pattern[str] | None) -> str:
     return "".join(p if (i % 2 == 1) else pat.sub(lambda m: f"**{m.group(0)}**", p) for i, p in enumerate(parts))
 
 
+def struck_answer_cell(baseline: str, edited: str, strict: bool) -> str:
+    """`~~baseline~~ edited ✓/✗`; no strikethrough when the edit left the answer unchanged."""
+    base, new = format_answer_cell(baseline), format_answer_cell(edited)
+    mark = "✓" if strict else "✗"
+    if new.casefold() == base.casefold():
+        return f"{new} {mark}"
+    return f"~~{base}~~ **{new} {mark}**" if strict else f"~~{base}~~ {new} {mark}"
+
+
+def fail_note(er: dict) -> str:
+    if er["ctrl_hit"] and er["label"] == "target":
+        return " *(control also flipped)*"
+    if er["incoherent"]:
+        return " *(incoherent)*"
+    return ""
+
+
 def render_demo_card_md(demo: dict, *, show_all_lenses: bool = True) -> str:
-    """Render one frozen-holdout demo dict into the three-column Role | Text | Answer table."""
+    """Render one demo dict: 3-row headline (prompt, swap, answer) and a <details> block with the full evidence."""
     orig_prompt = format_prompt_md(demo["user"], demo["clue"])
     orig_top6 = " · ".join(md_esc(visible_tok(w)) for w in dedup_tokens(demo["jpp_span_top6"], 6))
     src_str = ", ".join(f"`{visible_tok(t)}`" for t in demo["src"])
+    src_struck = " ".join(f"~~`{visible_tok(t)}`~~" for t in demo["src"])
     tgt_str = f"`{visible_tok(demo['tgt'][0])}`" if demo.get("tgt") else ""
-    exp_str = f"{'/'.join(demo['answer'])} → {'/'.join(demo['tgt_answer'])}"
+    exp_str = f"~~{'/'.join(demo['answer'])}~~ → {'/'.join(demo['tgt_answer'])}"
     hl = _build_highlight_re(demo)
 
     def fmt_think(think: str) -> str:
@@ -229,17 +248,24 @@ def render_demo_card_md(demo: dict, *, show_all_lenses: bool = True) -> str:
         if not er:
             continue
         strict = bool(er["strict_pass"])
-        matched = er["label"] == "target"
-        note = ""
-        if er["ctrl_hit"] and matched:
-            note = " *(control also flipped)*"
-        elif er["incoherent"]:
-            note = " *(incoherent)*"
-        if strict:
-            ans_cell = f"**{format_answer_cell(er['answer'])} ✓**"
-        else:
-            ans_cell = f"{format_answer_cell(er['answer'])} ✗"
+        note = fail_note(er)
+        ans_cell = struck_answer_cell(demo["baseline_answer"], er["answer"], strict)
         rows.append((f"🤖 {label}", f"↳ `<think>` {fmt_think(er['think'])}{note}", ans_cell))
+
+    shown = [demo["edits"][k] for k, _ in lenses if k in demo["edits"]]
+    n_pass = sum(bool(er["strict_pass"]) for er in shown)
+    head = demo["edits"][HEADLINE_LENS]
+    head_label = dict(LENS_DISPLAY)[HEADLINE_LENS]
+    head_ans = struck_answer_cell(demo["baseline_answer"], head["answer"], bool(head["strict_pass"]))
+    headline_tbl = "\n".join(
+        [
+            "| | |",
+            "|:--|:--|",
+            f"| 👤 **Prompt** | {orig_prompt} |",
+            f"| ⚡ **J-space swap** | {src_struck} → {tgt_str} |",
+            f"| 🤖 **Answer** | {head_ans}{fail_note(head)} <sub>{head_label}; {n_pass}/{len(shown)} methods passed</sub> |",
+        ]
+    )
 
     main_tbl = "| Role | Text | Answer |\n|:--|:--|:--|\n" + "\n".join(f"| {a} | {b} | {c} |" for a, b, c in rows)
 
@@ -257,8 +283,10 @@ def render_demo_card_md(demo: dict, *, show_all_lenses: bool = True) -> str:
     )
 
     return (
+        f"{headline_tbl}\n\n"
+        f"<details>\n<summary>Evidence: J++ readout, baseline reasoning, every method, alternate prompt</summary>\n\n"
         f"{main_tbl}\n\n"
-        f"<details>\n<summary>Compare alternate prompt (no edit)</summary>\n\n"
+        f"**Alternate prompt (no edit)**\n\n"
         f"{alt_tbl}\n\n"
         f"</details>"
     )

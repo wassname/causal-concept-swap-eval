@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Render verbatim three-column holdout demo cards (Role | Text | Answer) to Markdown."""
+"""Render verbatim holdout demo cards (3-row headline + collapsed evidence) to Markdown."""
 
 from __future__ import annotations
 
@@ -22,12 +22,13 @@ def main() -> None:
     lines = [
         "# Verbatim Holdout Demo Cards",
         "",
-        "Each card shows one prompt from the frozen 160-pair v3 holdout (`Qwen/Qwen3-4B`, thinking on, `T = 0.7`, draw 0) using the three-column layout (**Role | Text | Answer**).",
+        "Each card shows one prompt from the frozen 160-pair v3 holdout (`Qwen/Qwen3-4B`, thinking on, `T = 0.7`, draw 0). The first three rows follow Gurnee et al.'s figure: prompt, J-space swap, answer. The answer row always shows Gain-folded J++ (pos-sg), pass or fail, plus how many methods passed. The collapsed evidence holds every method's reply and the alternate prompt.",
         "",
         "- **Underlined span**: the hidden-concept clue chosen before viewing any edits.",
+        "- **~~struck~~ → new**: the swap erases the struck source directions and adds the target direction; in answers, the struck word is the unedited baseline answer.",
         "- **`↳ 🔍 J++ span contrast`**: top six tokens from pooling J++ ranks across the underlined clue at layers 22 and 26, minus words also ranked in the alternate clue. This is a relative contrast, not an absolute readout.",
-        "- **`↳ <think>`**: verbatim excerpt of generated reasoning (`…` marks omitted text).",
-        "- **`✓` / `✗`**: whether the final answer matched the target (`**bold ✓**` = strict pass with coherent reasoning and zero control hits).",
+        "- **`↳ <think>`**: verbatim excerpt of generated reasoning (`…` marks omitted text). Never struck through.",
+        "- **`✓` / `✗`**: `✓` only for a strict pass (target answer, coherent reasoning, no control gave the target answer).",
         "",
     ]
 

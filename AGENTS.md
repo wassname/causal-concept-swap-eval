@@ -27,11 +27,10 @@ Provide a clean, reproducible, zero-leakage benchmark for evaluating whether act
 
 ## Concept swap card format
 
-Use one three-column Markdown table (`Role | Text | Answer`) in this exact order:
-1. `👤 **Original**` with underlined `<u>clue span</u>` and `↳ 🔍 J++ span contrast` showing the top 6 ranked tokens as `«tok1 · tok2 · ...»`.
-2. `🤖 **Baseline**` with verbatim `↳ <think>` excerpt (`…` for omissions, never paraphrased, never cut mid-word) and observed answer.
-3. `⚡ **Swap**` listing every source token direction -> target direction, `↳ Expected answer` (`baseline → target`), and edited replies labeled `🤖 <Method> (<prior|ours>)` with `✓` (only on strict pass: coherent and controls un-tripped) / `✗`.
-4. Collapsed `<details><summary>Compare alternate prompt (no edit)</summary>` with the same layout for the donor prompt.
+Rendered by `src/causal_concept_swap/cards.py::render_demo_card_md`. Follow Gurnee et al.'s figure: a 3-row headline, then the evidence collapsed.
+1. Headline table (`| | |`): `👤 **Prompt**` with underlined `<u>clue span</u>`; `⚡ **J-space swap**` as `~~src1~~ ~~src2~~ → tgt`; `🤖 **Answer**` as `~~baseline~~ **target ✓**` for Gain-folded J++ (pos-sg) on every card, pass or fail, with `k/N methods passed`.
+2. `<details><summary>Evidence: …</summary>` holding the full `Role | Text | Answer` table: `👤 **Original**`, `↳ 🔍 J++ span contrast` (top 6 as `«tok1 · tok2 · ...»`), `🤖 **Baseline**` with verbatim `↳ <think>` excerpt (`…` for omissions, never paraphrased, never cut mid-word), `⚡ **Swap**`, `↳ Expected answer`, and one row per method with answer `~~baseline~~ new ✓/✗` (`✓` only on strict pass). Then the alternate prompt (no edit) in the same layout.
+3. Strikethrough marks only erased source directions and replaced baseline answers. Never strike through quoted `<think>` text.
 
 ## Dataset validation: intent, mechanical checks, and mandatory full-read audit
 

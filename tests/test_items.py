@@ -255,7 +255,15 @@ def test_amended_v3_gates_and_card_renderer():
                 "incoherent": True,
                 "ctrl_hit": False,
                 "strict_pass": False,
-            }
+            },
+            "gain_uc_jpp__pos_sign_guarded": {
+                "think": "Clean edit.",
+                "answer": "gem",
+                "label": "target",
+                "incoherent": False,
+                "ctrl_hit": False,
+                "strict_pass": True,
+            },
         },
         "alternate": {
             "user": "A prompt with other clue.",
@@ -267,5 +275,6 @@ def test_amended_v3_gates_and_card_renderer():
     }
     md = render_demo_card_md(demo)
     assert "«Ruby · code»" in md
-    assert "gem ✗" in md
-    assert "gem ✓" not in md
+    assert "~~cargo~~ gem ✗" in md  # incoherent J++ edit: flipped but not a pass
+    assert "| 🤖 **Answer** | ~~cargo~~ **gem ✓** <sub>Gain-folded J++ (pos-sg); 1/2 methods passed</sub> |" in md
+    assert "~~` Rust`~~" not in md and "~~`Rust`~~ → `Ruby`" in md

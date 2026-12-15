@@ -552,7 +552,7 @@ def render_domain_examples(out_png: Path, out_svg: Path) -> None:
     )
     ax.text(
         570, 892,
-        "Verified Qwen3-4B swaps (prompt text unchanged; negative controls did not flip)",
+        "Verified Qwen3-4B swaps (prompts shortened here; negative controls did not flip)",
         fontsize=9.5, color="#5C626B", ha="center", va="top",
     )
 
