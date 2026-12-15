@@ -22,7 +22,7 @@ def main():
     ap.add_argument("out", type=Path)
     ap.add_argument("--model-dir", type=Path, default=MODEL)
     ap.add_argument("--bundle", type=Path, default=Path(".local/rebuilt/published.pt"))
-    ap.add_argument("--batch", type=int, default=2, help="One pair per batch for review; use 16 for faster exploratory screens")
+    ap.add_argument("--batch", type=int, default=1, help="Generate each review prompt independently; use 16 for faster exploratory screens")
     ap.add_argument("--max-new", type=int, default=1536)
     mode = ap.add_mutually_exclusive_group()
     mode.add_argument("--require-leads", action="store_true", help="Skip both baselines unless both leading directions appear in their J++ top six")
