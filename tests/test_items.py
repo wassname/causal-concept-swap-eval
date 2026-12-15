@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from causal_concept_swap.cards import dedup_tokens, render_demo_card_md
+from causal_concept_swap.cards import dedup_tokens, lead_in_top6, pairs_missing_leads, render_demo_card_md
 from causal_concept_swap.items import (
     answer_bypass_in_top,
     check_swap_tokens,
@@ -120,11 +120,18 @@ def test_card_refuses_stale_screen_or_missing_layer(monkeypatch):
     a, b = expand_pairs(path)[0][:2]
     for rec in (a, b):
         rec["clue_rows"] = [{"layer": l, "lens": "jpp", "at": "x", "top": rec["src"]} for l in (22, 26)]
+    assert lead_in_top6(" Red", ["red"]) and not lead_in_top6(" red", ["other"] * 6 + ["red"])
+    assert not pairs_missing_leads([b, a])
     assert "lead_not_in_top6" not in render(pair, a, b)[1]
     for row in b["clue_rows"]:
         row["top"] = [" unrelated"]
-    flags = render(pair, a, b)[1]
-    assert "lead_not_in_top6_a=" not in flags and "lead_not_in_top6_b=" in flags
+    assert pairs_missing_leads([a, b]) == {pair["pair"]}
+    for rec in (a, b):
+        rec["baseline_skipped"] = "missing lead in pair"
+    card = render(pair, a, b)
+    assert "lead_not_in_top6_a=" not in card[1] and "lead_not_in_top6_b=" in card[1]
+    assert "invalid_think" not in card[1] and "baseline_skipped_a" in card[1]
+    assert "\n".join(card).count("not generated") == 2
     with pytest.raises(ValueError, match="disagree on user"):
         render(pair, a, dict(b, user="stale"))
     with pytest.raises(ValueError, match="missing J\\+\\+ clue"):

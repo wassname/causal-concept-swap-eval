@@ -22,6 +22,7 @@ from causal_concept_swap.cards import (
     excerpt_think,
     format_answer_cell,
     format_prompt_md,
+    lead_in_top6,
     md_esc,
     visible_tok,
 )
@@ -67,8 +68,8 @@ def render_screen_card(p: dict, rec_a: dict, rec_b: dict) -> list[str]:
 
     clean_a = get_clean_reply(rec_a)
     clean_b = get_clean_reply(rec_b)
-    ans_a = format_answer_cell(final_text(clean_a))
-    ans_b = format_answer_cell(final_text(clean_b))
+    ans_a = "not generated" if rec_a.get("baseline_skipped") else format_answer_cell(final_text(clean_a))
+    ans_b = "not generated" if rec_b.get("baseline_skipped") else format_answer_cell(final_text(clean_b))
     think_a = md_esc(excerpt_think(extract_think(clean_a)))
     think_b = md_esc(excerpt_think(extract_think(clean_b)))
 
@@ -86,8 +87,11 @@ def render_screen_card(p: dict, rec_a: dict, rec_b: dict) -> list[str]:
     flags = []
     for side, clean, rec, top in (("a", clean_a, rec_a, top_a), ("b", clean_b, rec_b, top_b)):
         lead = p[side]["tokens"][0].strip()
-        if lead.casefold() not in {word.strip().casefold() for word in top}:
+        if not lead_in_top6(lead, top):
             flags.append(f"lead_not_in_top6_{side}={lead}")
+        if rec.get("baseline_skipped"):
+            flags.append(f"baseline_skipped_{side}={rec['baseline_skipped']}")
+            continue
         baseline = rec.get("clean")
         if isinstance(baseline, dict) and baseline.get("on", baseline).get("forced"):
             flags.append(f"forced_baseline_{side}")
@@ -96,9 +100,9 @@ def render_screen_card(p: dict, rec_a: dict, rec_b: dict) -> list[str]:
         if p["format"] == "tool" and (command := bash_command(clean)):
             if flag := unknown_long_option(command):
                 flags.append(f"invalid_option_{side}={flag}")
-    if out_a != "kept":
+    if not rec_a.get("baseline_skipped") and out_a != "kept":
         flags.append(f"baseline_a={out_a}")
-    if out_b != "kept":
+    if not rec_b.get("baseline_skipped") and out_b != "kept":
         flags.append(f"baseline_b={out_b}")
     bp_a = answer_bypass_in_top(top_a, p["a"]["answer"], p.get("options"), k=3)
     bp_b = answer_bypass_in_top(top_b, p["b"]["answer"], p.get("options"), k=3)

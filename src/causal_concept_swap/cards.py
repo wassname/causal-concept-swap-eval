@@ -141,6 +141,21 @@ def blind_span_readout(
     return [best_form[k][1] for k, sc in ranked[:6] if (sc - 1.5 * tw_scores.get(k, 0.0)) > 0]
 
 
+def lead_in_top6(lead: str, top: list[str]) -> bool:
+    """Literal screen diagnostic, not a judgement of concept identity."""
+    return lead.strip().casefold() in {word.strip().casefold() for word in top[:6]}
+
+
+def pairs_missing_leads(items: list[dict]) -> set[str]:
+    by_name = {it["name"]: it for it in items}
+    missing = set()
+    for it in items:
+        twin = by_name[it["pair"] + (".b" if it["name"].endswith(".a") else ".a")]
+        if not lead_in_top6(it["src"][0], blind_span_readout(it, twin)):
+            missing.add(it["pair"])
+    return missing
+
+
 def _build_highlight_re(demo: dict) -> re.Pattern[str] | None:
     """Compile a word-boundary regex for the pair's before/after concept & answer clusters."""
     raw_terms: list[str] = []
