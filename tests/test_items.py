@@ -6,7 +6,9 @@ from pathlib import Path
 
 import pytest
 
-from causal_concept_swap.cards import dedup_tokens, format_prompt_md, lead_in_top6, pairs_missing_leads, render_demo_card_md
+from causal_concept_swap.cards import (
+    blind_span_readout, dedup_tokens, format_prompt_md, lead_in_top6, lead_miss_reason, pairs_missing_leads, render_demo_card_md,
+)
 from causal_concept_swap.items import (
     answer_bypass_in_top,
     check_swap_tokens,
@@ -211,6 +213,19 @@ def test_card_refuses_stale_screen_or_missing_layer(monkeypatch):
         render(pair, a, dict(b, user="stale"))
     with pytest.raises(ValueError, match="missing J\\+\\+ clue"):
         render(pair, dict(a, clue_rows=a["clue_rows"][:1]), b)
+
+
+def test_lead_diagnostics_distinguish_absence_low_rank_and_negative_contrast():
+    def record(words):
+        return {"user": "violet", "clue_rows": [{"layer": 22, "lens": "jpp", "at": "x", "top": words.split()}]}
+
+    a = record("violet red orange yellow green blue indigo white grey")
+    b = record("orange")
+    assert blind_span_readout(a, b) == "red yellow green blue indigo white".split()
+    assert lead_miss_reason(" Violet", a, b) == "excluded by word filter"
+    assert lead_miss_reason("purple", a, b) == "absent from per-position top 16"
+    assert lead_miss_reason("orange", a, b) == "nonpositive contrast -0.300"
+    assert lead_miss_reason("grey", a, b) == "contrast rank 7"
 
 
 def test_card_requires_complete_matching_clue_spans(monkeypatch):

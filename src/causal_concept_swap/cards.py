@@ -116,14 +116,12 @@ def dedup_tokens(toks: list[str], k: int = 6) -> list[str]:
     return out
 
 
-def blind_span_readout(
-    rec: dict,
-    twin: dict,
-    *,
-    layers: tuple[int, ...] = (22, 26),
-    lens: str = "jpp",
-) -> list[str]:
-    """Blind clue-span pooled contrast: original underlined span minus 1.5x alternate span (deduplicated)."""
+def _eligible(word: str, prompt_words: set[str]) -> bool:
+    return bool(WORD_RE.match(word)) and word.lower() not in STOP_WORDS and word.lower() not in prompt_words
+
+
+def _span_contrast(rec: dict, twin: dict, layers: tuple[int, ...], lens: str) -> list[tuple[str, float]]:
+    """Rank the original span minus 1.5× the alternate, without consulting edit directions."""
     my_rows = [r for r in rec["clue_rows"] if r["layer"] in layers and r["lens"] == lens and r["at"] not in ("\n", "<|im_end|>")]
     tw_rows = [r for r in twin["clue_rows"] if r["layer"] in layers and r["lens"] == lens and r["at"] not in ("\n", "<|im_end|>")]
     tw_scores: dict[str, float] = {}
@@ -138,14 +136,32 @@ def blind_span_readout(
         for i, w in enumerate(r["top"][:16], 1):
             ws = w.strip()
             key = ws.lower()
-            if not WORD_RE.match(ws) or key in STOP_WORDS or key in prompt_words:
+            if not _eligible(ws, prompt_words):
                 continue
             inc = 1.0 / (i + 2)
             scores[key] = scores.get(key, 0.0) + inc
             if key not in best_form or inc > best_form[key][0]:
                 best_form[key] = (inc, w)
-    ranked = sorted(scores.items(), key=lambda kv: -(kv[1] - 1.5 * tw_scores.get(kv[0], 0.0)))
-    return [best_form[k][1] for k, sc in ranked[:6] if (sc - 1.5 * tw_scores.get(k, 0.0)) > 0]
+    contrast = [(best_form[k][1], sc - 1.5 * tw_scores.get(k, 0.0)) for k, sc in scores.items()]
+    return sorted(contrast, key=lambda row: -row[1])
+
+
+def blind_span_readout(
+    rec: dict, twin: dict, *, layers: tuple[int, ...] = (22, 26), lens: str = "jpp",
+) -> list[str]:
+    return [word for word, score in _span_contrast(rec, twin, layers, lens)[:6] if score > 0]
+
+
+def lead_miss_reason(lead: str, rec: dict, twin: dict) -> str:
+    """Explain the literal J++ screen without relaxing the top-six rule."""
+    if not _eligible(lead.strip(), set(re.findall(r"[a-z]+", rec["user"].lower()))):
+        return "excluded by word filter"
+    for rank, (word, score) in enumerate(_span_contrast(rec, twin, (22, 26), "jpp"), 1):
+        if word.strip().casefold() == lead.strip().casefold():
+            if score <= 0:
+                return f"nonpositive contrast {score:.3f}"
+            return f"contrast rank {rank}"
+    return "absent from per-position top 16"
 
 
 def lead_in_top6(lead: str, top: list[str]) -> bool:

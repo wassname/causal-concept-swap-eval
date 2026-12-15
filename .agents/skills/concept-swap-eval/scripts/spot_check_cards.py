@@ -24,6 +24,7 @@ from causal_concept_swap.cards import (
     format_answer_cell,
     format_prompt_md,
     lead_in_top6,
+    lead_miss_reason,
     md_esc,
     visible_tok,
 )
@@ -131,10 +132,10 @@ def render_screen_card(p: dict, rec_a: dict, rec_b: dict) -> list[str]:
     out_a = outcome(clean_a, rec_a)
     out_b = outcome(clean_b, rec_b)
     flags = []
-    for side, clean, rec, top in (("a", clean_a, rec_a, top_a), ("b", clean_b, rec_b, top_b)):
+    for side, clean, rec, twin, top in (("a", clean_a, rec_a, rec_b, top_a), ("b", clean_b, rec_b, rec_a, top_b)):
         lead = p[side]["tokens"][0].strip()
         if not lead_in_top6(lead, top):
-            flags.append(f"lead_not_in_top6_{side}={lead}")
+            flags.append(f"lead_not_in_top6_{side}={lead} ({lead_miss_reason(lead, rec, twin)})")
         if rec.get("baseline_skipped"):
             flags.append(f"baseline_skipped_{side}={rec['baseline_skipped']}")
             continue
