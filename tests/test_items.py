@@ -219,6 +219,8 @@ def test_card_refuses_stale_screen_or_missing_layer(monkeypatch):
         render(pair, dict(a, src_word="unrelated"), b)
     with pytest.raises(ValueError, match="disagree on tgt"):
         render(pair, a, dict(b, tgt=list(reversed(b["tgt"]))))
+    clipped = dict(a, clean={"on": {"reply": "<think>reason</think>West is the", "truncated": True}})
+    assert "truncated_baseline_a" in render(pair, clipped, b)[1]
     truncated = dict(a, clean={"on": {"reply": "<think>We need to check the diagon"}})
     card = render(pair, truncated, b)
     assert "invalid_think_a" in card[1]

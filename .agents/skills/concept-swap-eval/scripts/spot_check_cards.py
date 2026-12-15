@@ -140,8 +140,12 @@ def render_screen_card(p: dict, rec_a: dict, rec_b: dict) -> list[str]:
             flags.append(f"baseline_skipped_{side}={rec['baseline_skipped']}")
             continue
         baseline = rec.get("clean")
-        if isinstance(baseline, dict) and baseline.get("on", baseline).get("forced"):
-            flags.append(f"forced_baseline_{side}")
+        if isinstance(baseline, dict):
+            draw = baseline.get("on", baseline)
+            if draw.get("forced"):
+                flags.append(f"forced_baseline_{side}")
+            if draw.get("truncated"):
+                flags.append(f"truncated_baseline_{side}")
         if not has_think(clean):
             flags.append(f"invalid_think_{side}")
         if p["format"] == "tool" and (command := bash_command(clean)):

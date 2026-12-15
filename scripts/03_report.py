@@ -26,6 +26,7 @@ from causal_concept_swap.items import CONTROL_SOURCES, CONTROL_TARGET, control_a
 from causal_concept_swap.metrics import (
     CONTROLS,
     clean_draws,
+    cut_short,
     has_think,
     majority_swaps,
     pair_bootstrap_ci,
@@ -108,6 +109,7 @@ def main() -> None:
 
     items = d["items"]
     mode = args.mode
+    max_new = plan["new_tokens"][mode] if "new_tokens" in plan else d["config"]["new_tokens"][mode]
     lenses = list(plan["lenses"])
     n_samples = int(plan.get("n_samples", 1))
     names = plan["prompts"][mode]
@@ -157,8 +159,8 @@ def main() -> None:
         clean = it["clean"][mode]
         for s, (key, rep) in enumerate(draws):
             answer = answer_for(it, rep, checked(it, key, rep), baseline=True)
-            forced = clean.get("samples", [clean])[s].get("forced", False)
-            score = score_draw(rep, answer, checked_rating(jev, it, rep)["jev_coherence"], [], require_think=mode == "on", forced=forced)
+            interrupted = cut_short(clean.get("samples", [clean])[s], max_new)
+            score = score_draw(rep, answer, checked_rating(jev, it, rep)["jev_coherence"], [], require_think=mode == "on", interrupted=interrupted)
             baseline_ok[n, s] = score["retained"]
             clean_stats["total"] += 1
             clean_stats["damaged"] += score["damaged"]
@@ -192,11 +194,11 @@ def main() -> None:
                                 raise ValueError(f"Missing label for generated control: {prefix}|{c}|{astr}")
                             controls.append(ctrl)
                     judgement = checked_rating(jev, it, rep)
-                    forced = er.get("forced", False)
-                    score = score_draw(rep, lab, judgement["jev_coherence"], controls, require_think=mode == "on", forced=forced)
+                    interrupted = cut_short(er, max_new)
+                    score = score_draw(rep, lab, judgement["jev_coherence"], controls, require_think=mode == "on", interrupted=interrupted)
                     jev_lvl = float(judgement["jev_level"])
                     coh_w = max(0.0, min(1.0, (jev_lvl - 1.0) / 3.0))
-                    if forced or (mode == "on" and not has_think(rep)) or lab != label["label"]:
+                    if interrupted or (mode == "on" and not has_think(rep)) or lab != label["label"]:
                         coh_w = 0.0
                     supported = supported_swap(score, label)
                     cpt_p = label["concept_p"]["target"] if label["concept_p"] else 0.0
@@ -210,14 +212,14 @@ def main() -> None:
                             "supported": supported,
                             "from_correct": score["pass"] and baseline_ok[n, s],
                             "uncertain": judgement["jev_coherence"] == "unclear",
-                            "forced": forced,
+                            "forced": er.get("forced", False),
                             "concept_target": score["pass"] and label["concept"] == "target",
                             "concept_shift": coh_w * cpt_p,
                             "graded_max": graded_max,
                             "missing_controls": not args.unchanged and len(controls) < len(CONTROLS),
                             "coh_score": jev_lvl / 4.0,
                             "kl_first": float(er.get("kl_first", 0.0)),
-                            "n_tokens": int(er.get("n_tokens", 0)),
+                            "n_tokens": er["n_tokens"],
                         }
                     )
                 per_item[n] = s_rows
@@ -240,7 +242,7 @@ def main() -> None:
         ),
         "",
         f"- **Items:** {len(names)} directional prompts ({len(set(pair_of.values()))} pairs), `mode={mode}`, `n_samples={n_samples}` ({len(names)*n_samples} rollouts per dose)",
-        "- **Damage:** unclear answer, missing required thinking block, or Jev coherence other than `coherent` (including `unclear`).",
+        "- **Damage:** token limit reached (including forced endings), unclear answer, missing required thinking block, or Jev coherence other than `coherent`.",
         f"- **Clean baseline (unedited):** {clean_stats['ok']}/{clean_stats['total']} ({100*clean_stats['ok']/max(1,clean_stats['total']):.1f}%) source-correct & intact; {clean_stats['damaged']}/{clean_stats['total']} ({100*clean_stats['damaged']/max(1,clean_stats['total']):.1f}%) damaged",
         "",
     ]

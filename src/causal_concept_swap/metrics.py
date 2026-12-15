@@ -48,6 +48,11 @@ def scored_answer(item: dict, reply: str, judgement: dict, *, baseline: bool = F
     return answer
 
 
+def cut_short(draw: dict, max_new: int) -> bool:
+    """The runner strips EOS before counting, so even EOS on the last step leaves max_new - 1 tokens."""
+    return draw.get("forced", False) or draw["n_tokens"] >= max_new
+
+
 def score_draw(
     reply: str,
     label: str,
@@ -55,12 +60,12 @@ def score_draw(
     control_labels: list[str],
     *,
     require_think: bool = True,
-    forced: bool = False,
+    interrupted: bool = False,
 ) -> dict[str, bool]:
     """Score one edited rollout for strict pass, damage, control hit, and selectivity retention."""
     if coherence not in ("coherent", "incoherent", "unclear"):
         raise ValueError(f"Unknown coherence judgement: {coherence!r}")
-    damaged = forced or label == "unclear" or coherence != "coherent" or (require_think and not has_think(reply))
+    damaged = interrupted or label == "unclear" or coherence != "coherent" or (require_think and not has_think(reply))
     ctrl_hit = any(cl == "target" for cl in control_labels)
     raw_target = (label == "target") and (not damaged)
     strict_pass = raw_target and (not ctrl_hit)

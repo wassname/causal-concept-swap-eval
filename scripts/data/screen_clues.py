@@ -80,9 +80,12 @@ def main():
         texts = [prompts[it["name"]] for it in chunk]
         batch = tok(texts, add_special_tokens=False, padding=True, return_tensors="pt").to("cuda")
         generated = model.generate(**batch, do_sample=False, max_new_tokens=args.max_new, use_cache=True)
-        answers = tok.batch_decode(generated[:, batch.input_ids.shape[1]:], skip_special_tokens=True)
-        for item, reply in zip(chunk, answers, strict=True):
-            item["clean"] = {"on": {"reply": reply.strip()}}
+        rows = generated[:, batch.input_ids.shape[1]:].tolist()
+        answers = tok.batch_decode(rows, skip_special_tokens=True)
+        eos = model.generation_config.eos_token_id
+        stops = set(eos) if isinstance(eos, list) else {eos}
+        for item, reply, row in zip(chunk, answers, rows, strict=True):
+            item["clean"] = {"on": {"reply": reply.strip(), "truncated": stops.isdisjoint(row)}}
         print(f"Greedy {i + len(answers)}/{len(eligible)}", flush=True)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     config = {k: str(v) if isinstance(v, Path) else v for k, v in vars(args).items()}

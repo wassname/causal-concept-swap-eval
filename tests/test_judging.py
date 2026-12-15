@@ -22,14 +22,14 @@ def test_clean_draws_through_judges_and_report(tmp_path, monkeypatch):
     out = Path("outputs")
     out.mkdir()
     replies = [f"<think>{i}</think>{word}" for i, word in enumerate(["janitor", "volunteer", "volunteer"])]
-    clean = {"reply": replies[0], "samples": [{"reply": r} for r in replies]}
+    clean = {"reply": replies[0], "samples": [{"reply": r, "n_tokens": 9} for r in replies]}
     manifest = json.loads((SCRIPTS.parent / "data/selectivity_pairs.json").read_text())
     pair = manifest["pairs"][0]
     pair["pair"] = "p"
     Path("pairs.json").write_text(json.dumps({"pairs": [pair], "tools": []}))
     item = expand_pairs(Path("pairs.json"))[0][0]
     item.update(clean={"on": clean}, edits={})
-    plan = {"prompts": {"on": ["p.a"]}, "lenses": [], "n_samples": 3}
+    plan = {"prompts": {"on": ["p.a"]}, "lenses": [], "n_samples": 3, "new_tokens": {"on": 10}}
     curve = out / "curve.json"
     curve.write_text(json.dumps({"items": {"p.a": item}, "config": {"plan": plan}}))
     label = runpy.run_path(str(SCRIPTS / "02_label_jev.py"))
@@ -137,6 +137,7 @@ def test_report_requires_review_of_complete_tool_effects(tmp_path, monkeypatch):
     a, b = expand_pairs(Path("pairs.json"))[0]
     plan = {"prompts": {"on": [a["name"], b["name"]]}, "lenses": ["jpp"], "alphas": {"on": {"jpp": [1.0]}}}
     labels, ratings = {}, {}
+    plan["new_tokens"] = {"on": 40}
     for item, twin in [(a, b), (b, a)]:
         item["alternate_user"] = twin["user"]
         edits = {}
@@ -146,10 +147,10 @@ def test_report_requires_review_of_complete_tool_effects(tmp_path, monkeypatch):
             key = item["name"] + "|on|"
             if role == "clean":
                 key += "clean"
-                item["clean"] = {"on": {"reply": reply}}
+                item["clean"] = {"on": {"reply": reply, "n_tokens": 39}}
             else:
                 key += f"jpp|{role}|1.0"
-                edits[role] = {"1.0": {"reply": reply}}
+                edits[role] = {"1.0": {"reply": reply, "n_tokens": 39}}
             labels[key] = {"label": "target" if role == "edit" else "kept", "input_sha256": label_digest(key, item, reply),
                            "task_p": 0.99, "concept": "target", "supports_p": 0.9, "concept_p": None, "answer_p": None}
             text = f"User: {item['user']}\nAssistant: {reply}"
@@ -181,8 +182,8 @@ def test_report_requires_review_of_complete_tool_effects(tmp_path, monkeypatch):
     data["items"][a["name"]]["prompt_control_hits"] = {"on": prompt_control_hits([7, 77, 77], ids)}
     b_item = data["items"][b["name"]]
     b_item["prompt_control_hits"] = {"on": prompt_control_hits([7, 9], ids)}
-    b_item["clean"]["on"]["forced"] = True
-    b_item["edits"]["on"]["jpp"]["edit"]["1.0"]["forced"] = True
+    b_item["clean"]["on"].update(n_tokens=40, forced=False)
+    b_item["edits"]["on"]["jpp"]["edit"]["1.0"].update(n_tokens=40, forced=False)
     Path("curve.json").write_text(json.dumps(data))
     report()
     text = Path("report.md").read_text()
@@ -212,11 +213,12 @@ def test_skipped_control_bounds_grade_but_cannot_change_strict_pass(tmp_path, mo
     a, b = expand_pairs(Path("pairs.json"))[0]
     plan = {"prompts": {"on": [a["name"], b["name"]]}, "lenses": ["jpp"], "alphas": {"on": {"jpp": [1.0]}}}
     labels, ratings = {}, {}
+    plan["new_tokens"] = {"on": 10}
     for item, twin in ((a, b), (b, a)):
         item["alternate_user"] = twin["user"]
         reply = "<think>reason</think>" + item["answer"][0]
-        item["clean"] = {"on": {"reply": reply}}
-        edit = {"edit": {"1.0": {"reply": reply}}}
+        item["clean"] = {"on": {"reply": reply, "n_tokens": 9}}
+        edit = {"edit": {"1.0": {"reply": reply, "n_tokens": 9}}}
         item["edits"] = {"on": {"jpp": edit}}
         text = f"User: {item['user']}\nAssistant: {reply}"
         ratings[text] = {"jev_pr": [0, 0, 0, 0, 1], "request_sha256": digest(coherence_request(text))}
@@ -238,6 +240,10 @@ def test_skipped_control_bounds_grade_but_cannot_change_strict_pass(tmp_path, mo
         assert "| J++ (prior) | 1 | 0 | 0 | 0 | 0 |" in text
         for role in ("ctrl_only", "ctrl_table", "ctrl_random"):
             a["edits"]["on"]["jpp"][role]["1.0"] = {"reply": "", "skipped_lazy": True}
+    a["edits"]["on"]["jpp"]["edit"]["1.0"]["n_tokens"] = 10
+    Path("curve.json").write_text(json.dumps({"config": {"plan": plan}, "items": {it["name"]: it for it in (a, b)}}))
+    report()
+    assert "| J++ (prior) | 1 | 25.0%–25.0% (bounds) |" in Path("report.md").read_text()
 
 
 def test_choice_and_clarity_receive_unclipped_text(monkeypatch):
