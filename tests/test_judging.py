@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from causal_concept_swap import label_requests as rubric
-from causal_concept_swap.artifacts import checked_manifest, digest, label_digest, resume_items
+from causal_concept_swap.artifacts import checked_manifest, digest, label_digest, resume_batch_rows, resume_items
 from causal_concept_swap.coherence import RUBRIC_THINKING, checked_rating, coherence_rating, coherence_request
 from causal_concept_swap.items import CONTROL_SOURCES, CONTROL_TARGET, expand_pairs, prompt_control_hits
 
@@ -127,6 +127,20 @@ def test_resume_does_not_mix_configurations(tmp_path):
         resume_items(path, b, restart=False)
     assert resume_items(path, b, restart=True) == {}
     assert resume_items(path, b, restart=False) == {}
+
+
+def test_resume_keeps_prompt_groups_and_reduced_row_limit():
+    names = ["a", "b", "c", "d", "e"]
+    done = {name: {"max_batch_rows": 12} for name in names[:2]}
+    assert resume_batch_rows({}, names, 2, 48) == 48
+    assert resume_batch_rows(done, names, 2, 48) == 12
+    with pytest.raises(ValueError, match="Partial prompt batch"):
+        resume_batch_rows({**done, "c": {}}, names, 2, 48)
+    with pytest.raises(ValueError, match="ordered prefix"):
+        resume_batch_rows({"b": {}, "a": {}}, names, 2, 48)
+    with pytest.raises(ValueError, match="row limit"):
+        resume_batch_rows({"a": {}, "b": {}}, names, 2, 48)
+    assert resume_batch_rows(dict.fromkeys(names), names, 2, 48) == 48
 
 
 def test_report_requires_review_of_complete_tool_effects(tmp_path, monkeypatch):

@@ -36,6 +36,22 @@ def resume_items(path: Path, signature: str, *, restart: bool) -> dict:
     return done
 
 
+def resume_batch_rows(done: dict, names: list[str], prompts_per_batch: int, max_rows: int) -> int:
+    """A different first prompt changes the sampling seed of the whole batch."""
+    if list(done) != names[:len(done)]:
+        raise ValueError("Checkpoint is not an ordered prefix of the planned prompts")
+    if not done or len(done) == len(names):
+        return max_rows
+    complete, partial = divmod(len(done), prompts_per_batch)
+    if partial:
+        raise ValueError(f"Partial prompt batch. Keep the header and first {complete * prompts_per_batch} "
+                         "items in a copy of the checkpoint before resuming, or use --no-resume")
+    rows = done[names[len(done) - 1]].get("max_batch_rows")
+    if type(rows) is not int or not 1 <= rows <= max_rows:
+        raise ValueError("Missing or invalid checkpoint row limit; use --no-resume")
+    return rows
+
+
 def label_digest(key: str, item: dict, reply: str) -> str:
     return digest(["unique-leader-v1", key, item.get("alternate_user"), item["options"], item["format"],
                    item["answer"], item["tgt_answer"], reply, rubric.requests(item, reply),

@@ -35,7 +35,7 @@ _SRC_DIR = str(Path(__file__).resolve().parents[1] / "src")
 if _SRC_DIR not in sys.path:
     sys.path.insert(0, _SRC_DIR)
 
-from causal_concept_swap.artifacts import checked_manifest, digest, resume_items  # noqa: E402
+from causal_concept_swap.artifacts import checked_manifest, digest, resume_batch_rows, resume_items  # noqa: E402
 from causal_concept_swap.editing import (  # noqa: E402
     FUSED_RANK1_RULES,
     FusedLegacyPinvContext,
@@ -175,6 +175,8 @@ def main() -> None:
 
     t_start = time.perf_counter()
     uc = load_uc_module()
+    if min(args.prompts_per_batch, args.max_batch_rows, args.compact_every) < 1:
+        ap.error("--prompts-per-batch, --max-batch-rows and --compact-every must be positive")
     plan = json.loads(Path(args.plan).read_text())
     manifest = checked_manifest(Path(args.pairs), plan)
     items, tools = uc.evaluation_items(manifest, historical_inputs=plan.get("historical_inputs", False))
@@ -202,7 +204,9 @@ def main() -> None:
     done_items = resume_items(ckpt_path, signature, restart=args.no_resume)
     print(f"Resumed {len(done_items)}/{len(items)} items from {ckpt_path}", flush=True)
 
-    pending = [it for it in items if it["name"] not in done_items]
+    ppb = args.prompts_per_batch
+    max_batch_rows = resume_batch_rows(done_items, [it["name"] for it in items], ppb, args.max_batch_rows)
+    pending = items[len(done_items):]
     if not pending:
         print("All items already completed in checkpoint; assembling final JSON.", flush=True)
     else:
@@ -412,7 +416,6 @@ def main() -> None:
                             return (apply_edit(a[0], l, key), *a[1:])
                         st.callback(mod.register_forward_pre_hook(f_pre).remove)
 
-        max_batch_rows = args.max_batch_rows
         oom_events = 0
         total_gen_tokens = 0
         total_forced_cuts = 0
@@ -614,7 +617,7 @@ def main() -> None:
             f"- **Model:** Qwen3-4B bf16 ({model_vram_gb:.2f} GB VRAM), 4-lens fp16 bundle on CPU RAM",
             f"- **Items:** {len(items)} total ({len(done_items)} resumed, {len(pending)} pending)",
             f"- **Plan:** lenses={list(active_lenses)}, rule={edit_rule}, T={sample_temp}, top_p={sample_top_p}, n_samples={n_samples}, max_new={new_tokens_cfg}",
-            f"- **Batching:** prompts_per_batch={args.prompts_per_batch}, max_batch_rows={args.max_batch_rows}, compact_every={args.compact_every}",
+            f"- **Batching:** prompts_per_batch={args.prompts_per_batch}, max_batch_rows={max_batch_rows}, compact_every={args.compact_every}",
             "",
             "| Batch | Items | Elapsed (s) | Tok/s | Peak VRAM (GB) | OOMs | Forced | GPU Snapshot |",
             "|--:|:--|--:|--:|--:|--:|--:|:--|",
@@ -622,7 +625,6 @@ def main() -> None:
         run_md_path.write_text("\n".join(run_lines) + "\n")
 
         # Process pending items in groups of prompts_per_batch
-        ppb = max(1, args.prompts_per_batch)
         for g_idx in range(0, len(pending), ppb):
             batch_items = pending[g_idx : g_idx + ppb]
             tb = time.perf_counter()
@@ -877,6 +879,7 @@ def main() -> None:
             with ckpt_path.open("a") as f:
                 for it in batch_items:
                     rec = recs[it["name"]]
+                    rec["max_batch_rows"] = max_batch_rows
                     rec["elapsed_s"] = round(dt / len(batch_items), 1)
                     f.write(json.dumps(rec, ensure_ascii=False) + "\n")
                     done_items[it["name"]] = rec

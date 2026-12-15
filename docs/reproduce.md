@@ -5,6 +5,9 @@ You can run J-lens, J++ and gain-folded J++ using public weights alone. The pool
 
 Run from a fresh checkout with Python 3.13, `uv`, and a CUDA GPU for generation. Leave `HF_HOME` at its default or pass `--model-dir` with the printed snapshot path to the scripts that load Qwen. No Modal account is needed. Use a fresh output tag for each configuration. The runner checks the plan, expanded inputs, model path, bundle paths and modification times, and batching settings before resuming. Use `--no-resume` to replace a checkpoint, including old checkpoints without a signature. This does not hash model weights.
 
+<!-- PI/OpenAI: preserve batch boundaries and OOM reductions. -->
+Resume requires an ordered prefix of complete batches. The first prompt sets each batch's sampling seed. If writing stopped partway through a batch, keep the original checkpoint and copy its header and complete batches to a fresh tag. The runner restores the last saved row limit, including reductions after GPU memory errors. Older unfinished checkpoints without that limit need a restart.
+
 ## Check the holdout comparison without a GPU
 
 <!-- PI/OpenAI: per-direction counts for the three J++ conditions. -->
