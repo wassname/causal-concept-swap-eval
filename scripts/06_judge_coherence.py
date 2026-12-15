@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import importlib.util
 import json
-import math
 import sys
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
@@ -21,7 +20,7 @@ from pathlib import Path
 
 import causal_concept_swap.items as uc
 from causal_concept_swap.artifacts import digest
-from causal_concept_swap.coherence import coherence_request, excerpt
+from causal_concept_swap.coherence import coherence_rating, coherence_request, excerpt
 from causal_concept_swap.metrics import clean_draws
 
 _jl_spec = importlib.util.spec_from_file_location("label_jev", Path(__file__).parent / "02_label_jev.py")
@@ -39,11 +38,7 @@ def unpack(response: dict) -> dict:
     if a["type"] != "score" or set(a["probabilities"]) != set("01234"):
         raise ValueError("Invalid Jev score response")
     p = [float(a["probabilities"][str(i)]) for i in range(5)]
-    if not all(math.isfinite(v) and 0 <= v <= 1 for v in p) or abs(sum(p) - 1.0) >= 0.025:
-        raise ValueError("Invalid Jev probability mass")
-    e = sum(i * v for i, v in enumerate(p)) / sum(p)
-    label = "unclear" if p[2] >= max(p) or 1.9 <= e <= 2.1 else "coherent" if e > 2 else "incoherent"
-    return {"jev_status": "ok", "jev_pr": p, "jev_level": e, "jev_coherence": label}
+    return coherence_rating(p)
 
 
 def main(path: str, every: bool = False) -> None:
