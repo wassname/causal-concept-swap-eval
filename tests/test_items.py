@@ -17,6 +17,7 @@ from causal_concept_swap.items import (
     diff_outside_clue,
     evaluation_items,
     expand_pairs,
+    manifest_errors,
     needs_controls,
     outcome,
     seen_in_output,
@@ -147,6 +148,19 @@ def test_repaired_candidates_are_not_an_evaluation_split(tmp_path):
     for it in expand_pairs(path)[0]:
         check_swap_tokens(it)
         assert not (control_answer_overlap(it) or seen_tokens(it) or seen_in_output(it))
+
+
+def test_reserve_covers_each_category_without_reusing_split_seeds():
+    reserve = json.loads((ROOT / "data/drafts/reserve_pairs.json").read_text())
+    splits = [json.loads((ROOT / f"data/{name}_pairs.json").read_text()) for name in ("holdout", "dev", "selectivity")]
+    seeds = {p.get("seed_id") for split in splits for p in split["pairs"]}
+    assert not seeds.intersection(p["seed_id"] for p in reserve["pairs"])
+    assert {p["category"] for p in reserve["pairs"]} == {p["category"] for p in splits[0]["pairs"]}
+    repairs = runpy.run_path(str(ROOT / "scripts/data/repair_candidates.py"))["candidates"](splits[0])
+    assert repairs["tools"] == reserve["tools"]
+    combined = dict(repairs, pairs=repairs["pairs"] + reserve["pairs"])
+    assert not manifest_errors(combined)
+    assert all(p["prelocked_tokens"] is False for p in combined["pairs"])
 
 
 def test_shared_suffix_cannot_repeat_a_clue():
