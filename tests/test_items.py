@@ -120,6 +120,11 @@ def test_card_refuses_stale_screen_or_missing_layer(monkeypatch):
     a, b = expand_pairs(path)[0][:2]
     for rec in (a, b):
         rec["clue_rows"] = [{"layer": l, "lens": "jpp", "at": "x", "top": rec["src"]} for l in (22, 26)]
+    assert "lead_not_in_top6" not in render(pair, a, b)[1]
+    for row in b["clue_rows"]:
+        row["top"] = [" unrelated"]
+    flags = render(pair, a, b)[1]
+    assert "lead_not_in_top6_a=" not in flags and "lead_not_in_top6_b=" in flags
     with pytest.raises(ValueError, match="disagree on user"):
         render(pair, a, dict(b, user="stale"))
     with pytest.raises(ValueError, match="missing J\\+\\+ clue"):

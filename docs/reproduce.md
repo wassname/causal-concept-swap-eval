@@ -123,7 +123,7 @@ uv run python .agents/skills/concept-swap-eval/scripts/check_pairs.py outputs/re
 uv run python scripts/data/screen_clues.py outputs/repair_candidates.json outputs/screen_repair_candidates.json
 uv run python .agents/skills/concept-swap-eval/scripts/spot_check_cards.py \
   --pairs outputs/repair_candidates.json --screen outputs/screen_repair_candidates.json \
-  --seed 151216 --per-cat 21 --out outputs/repair_cards.md
+  --seed 151216 --per-cat 20 --full-replies --out outputs/repair_cards.md
 ```
 
-Review both baselines and readouts for every card, including whether any removal or insertion direction translates an answer. The draft is blocked from evaluation. A repaired pair is not an independent test of the same method.
+Read `outputs/repair_cards.replies.txt` alongside the cards. Short excerpts can hide loops that end in the correct answer. `lead_not_in_top6` flags an exact first-direction miss after ignoring case and surrounding spaces; it does not decide semantic validity. Review both readouts, including whether a removal or insertion direction translates an answer. The draft is blocked from evaluation. A repaired pair is not an independent test of the same method.

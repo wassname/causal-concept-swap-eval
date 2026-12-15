@@ -84,7 +84,10 @@ def render_screen_card(p: dict, rec_a: dict, rec_b: dict) -> list[str]:
     out_a = outcome(clean_a, rec_a)
     out_b = outcome(clean_b, rec_b)
     flags = []
-    for side, clean, rec in (("a", clean_a, rec_a), ("b", clean_b, rec_b)):
+    for side, clean, rec, top in (("a", clean_a, rec_a, top_a), ("b", clean_b, rec_b, top_b)):
+        lead = p[side]["tokens"][0].strip()
+        if lead.casefold() not in {word.strip().casefold() for word in top}:
+            flags.append(f"lead_not_in_top6_{side}={lead}")
         baseline = rec.get("clean")
         if isinstance(baseline, dict) and baseline.get("on", baseline).get("forced"):
             flags.append(f"forced_baseline_{side}")
@@ -142,6 +145,7 @@ def main() -> None:
     ap.add_argument("--per-cat", type=int, default=2)
     ap.add_argument("--model-dir", default="", help="Optional local HF tokenizer directory")
     ap.add_argument("--out", required=True, type=Path)
+    ap.add_argument("--full-replies", action="store_true", help="Write complete sampled baselines beside the cards")
     args = ap.parse_args()
 
     static_errs = validate_manifest(args.pairs, model_dir=args.model_dir)
@@ -198,6 +202,16 @@ def main() -> None:
 
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text("\n".join(lines) + "\n")
+    if args.full_replies:
+        raw = args.out.with_suffix(".replies.txt")
+        with raw.open("w") as file:
+            for pid, _, line in card_locs:
+                for side in ("a", "b"):
+                    name = f"{pid}.{side}"
+                    if name in screen_items:
+                        rec = screen_items[name]
+                        print(f"{name} ({args.out}:{line})", rec["user"], get_clean_reply(rec), "", sep="\n", file=file)
+        print(f"Full unedited replies: {raw}")
     print(
         f"Wrote {args.out} ({len(lines)} lines): {len(pairs)} pairs checked | "
         f"mechanical_errs={len(static_errs)} | sampled={len(sampled)} cards"
