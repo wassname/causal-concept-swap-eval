@@ -71,24 +71,90 @@ def _expand(d: dict) -> tuple[list[dict], list[dict]]:
     return items, d["tools"]
 
 
+def manifest_errors(data: dict, *, historical_inputs: bool = False) -> list[str]:
+    """Mechanical checks shared by draft review, planning and generation."""
+    errors = [] if data["pairs"] else ["empty manifest"]
+    seen_ids, seen_seeds = set(), set()
+    items, _ = _expand(data)
+    for item in items:
+        if item["name"].endswith(".a"):
+            try:
+                check_swap_tokens(item, historical_controls=historical_inputs)
+            except ValueError as exc:
+                errors.append(str(exc))
+            if not historical_inputs and (overlap := control_answer_overlap(item)):
+                errors.append(f"{item['name']}: control direction in answer options: {overlap}")
+        leaks = seen_tokens(item)
+        if not historical_inputs:
+            text = item["user"].lower()
+            leaks += [t for t in item["src"] + item["tgt"]
+                      if len(t.strip()) >= 4 and t.strip().isascii() and t.strip().lower() in text]
+        if leaks:
+            errors.append(f"{item['name']}: prompt leakage {sorted(set(leaks))}")
+        if output := seen_in_output(item):
+            errors.append(f"{item['name']}: output/option leakage {output}")
+
+    for pair in data["pairs"]:
+        pid = pair["pair"]
+        if not pid or pid in seen_ids:
+            errors.append(f"{pid}: empty or duplicate pair id")
+        seen_ids.add(pid)
+        opts = pair["options"]
+        a, b = set(pair["a"]["answer"]), set(pair["b"]["answer"])
+        unchanged = pair.get("unchanged", False)
+        if not a or not b or (a != b if unchanged else not a.isdisjoint(b)):
+            errors.append(f"{pid}: expected nonempty {'equal' if unchanged else 'disjoint'} answers: {a}, {b}")
+        if missing := (a | b) - opts.keys():
+            errors.append(f"{pid}: answers not in options: {sorted(missing)}")
+        owners = {}
+        for key, aliases in opts.items():
+            for form in [key, *aliases]:
+                if owners.setdefault(form.strip().casefold(), key) != key:
+                    errors.append(f"{pid}: ambiguous option alias {form!r}")
+        if historical_inputs:
+            continue
+        seed = pair.get("seed_source"), pair.get("seed_id")
+        if all(seed):
+            if seed in seen_seeds:
+                errors.append(f"{pid}: duplicate external seed {seed}")
+            seen_seeds.add(seed)
+        elif not unchanged:
+            errors.append(f"{pid}: missing seed_source or seed_id")
+        if pair.get("setting", "minimal") not in ("minimal", "first_person", "realistic_context"):
+            errors.append(f"{pid}: invalid setting={pair['setting']!r}")
+        if reason := diff_outside_clue(pair):
+            errors.append(f"{pid}: {reason}")
+        for side in ("a", "b"):
+            count = len(pair[side]["tokens"])
+            if not 2 <= count <= 5:
+                errors.append(f"{pid}.{side}: expected 2..5 swap tokens, got {count}")
+    return errors
+
+
+def token_id_errors(items: list[dict], tokenizer) -> list[str]:
+    errors = []
+    for item in items:
+        ids = set()
+        for token in item["src"] + item["tgt"]:
+            encoded = tokenizer.encode(token, add_special_tokens=False)
+            if len(encoded) != 1:
+                errors.append(f"{item['name']}: token {token!r} encodes to {len(encoded)} tokens: {encoded}")
+            elif encoded[0] in ids:
+                errors.append(f"{item['name']}: duplicate token id {encoded[0]} for {token!r}")
+            else:
+                ids.add(encoded[0])
+    return errors
+
+
 def evaluation_items(path: Path, *, historical_inputs: bool = False) -> tuple[list[dict], list[dict]]:
     """Reject invalid pairs at planning and generation, including hand-written plans."""
     data = json.loads(path.read_text())
     for pair in data["pairs"]:
         if pair.get("prelocked_tokens") is False:
             raise ValueError(f"{pair['pair']}: draft directions; screen and review before evaluation")
-    items, tools = _expand(data)
-    for item in items:
-        check_swap_tokens(item, historical_controls=historical_inputs)
-        if not historical_inputs and (overlap := control_answer_overlap(item)):
-            raise ValueError(f"{item['name']}: control direction in answer options: {overlap}")
-        if leaks := seen_tokens(item) + seen_in_output(item):
-            raise ValueError(f"{item['name']}: leaked swap tokens {leaks}")
-    if not historical_inputs:
-        for pair in data["pairs"]:
-            if reason := diff_outside_clue(pair):
-                raise ValueError(f"{pair['pair']}: {reason}")
-    return items, tools
+    if errors := manifest_errors(data, historical_inputs=historical_inputs):
+        raise ValueError("\n".join(errors))
+    return _expand(data)
 
 
 def seen_tokens(item: dict) -> list[str]:
@@ -111,7 +177,7 @@ def seen_tokens(item: dict) -> list[str]:
 def seen_in_output(item: dict) -> list[str]:
     """Return any source/target swap token that leaks into expected answers or option choices."""
     opts = item.get("options", [])
-    opt_vals = list(opts.values()) if isinstance(opts, dict) else list(opts)
+    opt_vals = [*opts, *(v for aliases in opts.values() for v in aliases)] if isinstance(opts, dict) else list(opts)
     outs = [str(x).lower() for x in (list(item["answer"]) + list(item["tgt_answer"]) + opt_vals)]
     words = [w for o in outs for w in re.findall(r"[a-z]+", o)]
     leaked = []

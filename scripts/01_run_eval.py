@@ -213,6 +213,8 @@ def main() -> None:
 
         print(f"Loading Qwen3-4B from {args.model_dir} onto {gpu_name} ({total_vram_gb:.1f} GB)...", flush=True)
         tok = AutoTokenizer.from_pretrained(args.model_dir, local_files_only=True)
+        if errors := uc.token_id_errors(pending, tok):
+            raise ValueError("\n".join(errors))
         model = AutoModelForCausalLM.from_pretrained(
             args.model_dir, local_files_only=True, dtype=torch.bfloat16
         ).to(dev).eval()

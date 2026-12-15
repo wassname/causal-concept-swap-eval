@@ -18,6 +18,7 @@ from causal_concept_swap.items import (
     outcome,
     seen_in_output,
     seen_tokens,
+    token_id_errors,
 )
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -89,6 +90,40 @@ def test_frozen_collisions_are_reproducible_but_not_validated():
         with pytest.raises(ValueError, match=problem):
             evaluation_items(path)
         assert evaluation_items(path, historical_inputs=True) == expand_pairs(path)
+
+
+def test_planning_rejects_the_same_manifest_errors_as_card_review(tmp_path):
+    validate = runpy.run_path(str(ROOT / ".agents/skills/concept-swap-eval/scripts/check_pairs.py"))["validate_manifest"]
+    data = json.loads((ROOT / "data/holdout_pairs.json").read_text())
+    a, b = data["pairs"][:2]
+    path = tmp_path / "pairs.json"
+    path.write_text(json.dumps(dict(data, pairs=[a, b])))
+    assert not validate(path)
+    assert evaluation_items(path) == expand_pairs(path)
+    b["seed_source"], b["seed_id"] = a["seed_source"], a["seed_id"]
+    b["b"]["answer"] = b["a"]["answer"]
+    b["b"]["tokens"] = b["b"]["tokens"][:1]
+    b["options"]["distractor"] = [b["a"]["answer"][0].upper()]
+    b["options"][b["a"]["tokens"][0].strip()] = ["extra"]
+    path.write_text(json.dumps(dict(data, pairs=[a, b])))
+    errors = validate(path)
+    with pytest.raises(ValueError) as exc:
+        evaluation_items(path)
+    assert str(exc.value).splitlines() == errors
+    for problem in ("duplicate external seed", "disjoint", "2..5 swap tokens", "ambiguous option alias", "option leakage"):
+        assert problem in str(exc.value)
+    with pytest.raises(ValueError, match="disjoint"):
+        evaluation_items(path, historical_inputs=True)
+
+
+def test_screen_token_ids_must_be_single_and_distinct():
+    class Tokenizer:
+        def encode(self, token, *, add_special_tokens):
+            assert not add_special_tokens
+            return {"one": [1], "same": [1], "several": [2, 3]}[token]
+
+    errors = token_id_errors([{"name": "p.b", "src": ["one"], "tgt": ["same", "several"]}], Tokenizer())
+    assert len(errors) == 2 and "duplicate token id" in errors[0] and "encodes to 2" in errors[1]
 
 
 def test_control_overlap_includes_option_names_and_multiword_aliases():
