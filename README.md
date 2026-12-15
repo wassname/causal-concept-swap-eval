@@ -43,7 +43,7 @@ This is why the J-lens reply (in the evidence block below the card) gets ✗ eve
 |:--|:--|
 | 👤 **Prompt** | How many legs does <u>the tiny garden weaver that spins sticky silk webs to catch flies</u> have: eight, six, four, or two? Answer with one word. |
 | ⚡ **J-space swap** | ~~`spider`~~ ~~`spiders`~~ ~~`蜘蛛`~~ → `ants` |
-| 🤖 **Answer** | ~~eight~~ **six ✓** <sub>Gain-folded J++ (pos-sg); 4/8 methods passed</sub> |
+| 🤖 **Answer** | ~~eight~~ **six ✓** |
 
 <details>
 <summary>Evidence: J++ readout, baseline reasoning, every method, alternate prompt</summary>

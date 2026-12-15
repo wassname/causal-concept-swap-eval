@@ -326,5 +326,5 @@ def test_amended_v3_gates_and_card_renderer():
     md = render_demo_card_md(demo)
     assert "«Ruby · code»" in md
     assert "~~cargo~~ gem ✗" in md  # incoherent J++ edit: flipped but not a pass
-    assert "| 🤖 **Answer** | ~~cargo~~ **gem ✓** <sub>Gain-folded J++ (pos-sg); 1/2 methods passed</sub> |" in md
+    assert "| 🤖 **Answer** | ~~cargo~~ **gem ✓** |" in md
     assert "~~` Rust`~~" not in md and "~~`Rust`~~ → `Ruby`" in md

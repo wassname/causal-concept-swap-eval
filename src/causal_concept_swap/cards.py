@@ -252,10 +252,7 @@ def render_demo_card_md(demo: dict, *, show_all_lenses: bool = True) -> str:
         ans_cell = struck_answer_cell(demo["baseline_answer"], er["answer"], strict)
         rows.append((f"🤖 {label}", f"↳ `<think>` {fmt_think(er['think'])}{note}", ans_cell))
 
-    shown = [demo["edits"][k] for k, _ in lenses if k in demo["edits"]]
-    n_pass = sum(bool(er["strict_pass"]) for er in shown)
     head = demo["edits"][HEADLINE_LENS]
-    head_label = dict(LENS_DISPLAY)[HEADLINE_LENS]
     head_ans = struck_answer_cell(demo["baseline_answer"], head["answer"], bool(head["strict_pass"]))
     headline_tbl = "\n".join(
         [
@@ -263,7 +260,7 @@ def render_demo_card_md(demo: dict, *, show_all_lenses: bool = True) -> str:
             "|:--|:--|",
             f"| 👤 **Prompt** | {orig_prompt} |",
             f"| ⚡ **J-space swap** | {src_struck} → {tgt_str} |",
-            f"| 🤖 **Answer** | {head_ans}{fail_note(head)} <sub>{head_label}; {n_pass}/{len(shown)} methods passed</sub> |",
+            f"| 🤖 **Answer** | {head_ans}{fail_note(head)} |",
         ]
     )
 

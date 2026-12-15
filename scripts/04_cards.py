@@ -22,7 +22,7 @@ def main() -> None:
     lines = [
         "# Verbatim Holdout Demo Cards",
         "",
-        "Each card shows one prompt from the frozen 160-pair v3 holdout (`Qwen/Qwen3-4B`, thinking on, `T = 0.7`, draw 0). The first three rows follow Gurnee et al.'s figure: prompt, J-space swap, answer. The answer row always shows Gain-folded J++ (pos-sg), pass or fail, plus how many methods passed. The collapsed evidence holds every method's reply and the alternate prompt.",
+        "Each card shows one prompt from the frozen 160-pair v3 holdout (`Qwen/Qwen3-4B`, thinking on, `T = 0.7`, draw 0). The first three rows follow Gurnee et al.'s figure: prompt, J-space swap, answer. The answer row always shows Gain-folded J++ (pos-sg), pass or fail. The collapsed evidence holds every method's reply and the alternate prompt.",
         "",
         "- **Underlined span**: the hidden-concept clue chosen before viewing any edits.",
         "- **~~struck~~ → new**: the swap erases the struck source directions and adds the target direction; in answers, the struck word is the unedited baseline answer.",
