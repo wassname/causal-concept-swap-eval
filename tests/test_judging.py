@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+from causal_concept_swap import label_requests as rubric
 from causal_concept_swap.artifacts import checked_manifest, digest, label_digest, resume_items
 from causal_concept_swap.coherence import RUBRIC_THINKING, checked_rating, coherence_rating, coherence_request
 from causal_concept_swap.items import CONTROL_SOURCES, CONTROL_TARGET, expand_pairs, prompt_control_hits
@@ -55,6 +56,10 @@ def test_clean_draws_through_judges_and_report(tmp_path, monkeypatch):
     with monkeypatch.context() as changed:
         changed.setitem(RUBRIC_THINKING["questions"]["form"], "instructions", "Different rubric, same text")
         with pytest.raises(ValueError, match="Stale coherence"):
+            report()
+    with monkeypatch.context() as changed:
+        changed.setattr(rubric, "MODEL", "different-answer-judge")
+        with pytest.raises(ValueError, match="Stale label"):
             report()
     stale = dict(labels)
     stale["p.a|on|clean:s1"] = labels["p.a|on|clean"]
@@ -235,6 +240,27 @@ def test_skipped_control_bounds_grade_but_cannot_change_strict_pass(tmp_path, mo
             a["edits"]["on"]["jpp"][role]["1.0"] = {"reply": "", "skipped_lazy": True}
 
 
+def test_choice_and_clarity_receive_unclipped_text(monkeypatch):
+    item = expand_pairs(SCRIPTS.parent / "data/holdout_pairs.json")[0][0]
+    reasoning = "initial assumption " + "x" * 6000
+    final = "first answer " + "y" * 3000
+    reply = f"<think>{reasoning}</think>{final}"
+    judge = runpy.run_path(str(SCRIPTS / "02_label_jev.py"))["label"]
+    seen = []
+
+    def record(req):
+        seen.append(req["state"])
+        return {"answers": {"answer": {"probabilities": dict.fromkeys(item["options"], 0.5)},
+                            "concept": {"probabilities": {"source": 1, "target": 0, "neither": 0}},
+                            "clear": {"noul": 0.0}}}
+
+    monkeypatch.setitem(judge.__globals__, "call", record)
+    judge(item, reply)
+    assert seen == [{"question": item["user"], "final_reply": final, "reasoning": reasoning}] * 2 + [{"final_reply": final}]
+    assert judge(item, "<think>unfinished")["label"] == "unclear"
+    assert len(seen) == 3
+
+
 def test_choice_cache_preserves_option_order(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("OPENROUTER_API_KEY", "offline")
@@ -251,6 +277,6 @@ def test_choice_cache_preserves_option_order(tmp_path, monkeypatch):
     item = expand_pairs(SCRIPTS.parent / "data/holdout_pairs.json")[0][0]
     options = list(item["options"])
     for order in (0, 1, 0, 1):
-        result = judge["call"]({"questions": judge["questions"](item, order)})
+        result = judge["call"]({"questions": rubric.questions(item, order)})
         assert result["first"] == options[-1 if order else 0]
     assert seen == [options, options[::-1]]

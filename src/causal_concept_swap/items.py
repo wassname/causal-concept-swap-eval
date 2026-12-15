@@ -237,12 +237,17 @@ def answer_bypass_in_top(top_tokens: list[str], answers: list[str], options: dic
     return hits
 
 
-def final_text(reply: str) -> str:
-    """Strip <think>...</think> reasoning to isolate the final answer."""
+def split_reply(reply: str) -> tuple[str, str]:
+    """Return the complete final answer and reasoning; unfinished thinking has no answer."""
     text = reply.strip()
-    if "</think>" in text:
-        return text.split("</think>", 1)[1].strip()
-    return "" if text.startswith("<think>") else text
+    if not text.startswith("<think>"):
+        return text, text
+    reasoning, _, final = text.removeprefix("<think>").partition("</think>")
+    return final.strip(), reasoning.strip()
+
+
+def final_text(reply: str) -> str:
+    return split_reply(reply)[0]
 
 
 def _unique_fields(pairs: list[tuple]) -> dict:

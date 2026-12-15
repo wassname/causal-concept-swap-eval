@@ -131,7 +131,7 @@ def test_support_is_stricter_than_answer_or_concept_alone():
 def test_lazy_controls_require_a_literal_not_a_mention():
     item = {"format": "chat", "answer": ["east"], "tgt_answer": ["west"],
             "options": {"east": ["east"], "west": ["west"], "python": [".py"]}}
-    for reply in ("not east", "eastern", "east or west", "east?", "west"):
+    for reply in ("not east", "eastern", "east or west", "east?", "west", "west</think>east"):
         assert needs_controls(reply, item)
     assert not needs_controls("<think>west?</think>**East**.", item)
     assert literal_option(".py", item) == "python"

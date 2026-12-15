@@ -4,6 +4,7 @@ import hashlib
 import json
 from pathlib import Path
 
+from causal_concept_swap import label_requests as rubric
 from causal_concept_swap.items import bash_command, unknown_long_option
 
 
@@ -36,8 +37,9 @@ def resume_items(path: Path, signature: str, *, restart: bool) -> dict:
 
 
 def label_digest(key: str, item: dict, reply: str) -> str:
-    return digest([key, item["user"], item.get("alternate_user"), item["options"], item["format"],
-                   item["answer"], item["tgt_answer"], item["src_word"], item["tgt_word"], reply])
+    return digest([key, item.get("alternate_user"), item["options"], item["format"],
+                   item["answer"], item["tgt_answer"], reply, rubric.requests(item, reply),
+                   rubric.TASK_CHECK if item["format"] == "tool" else None, rubric.SUPPORT_CHECK])
 
 
 def command_reviews(path: Path) -> dict[tuple[str, str], bool]:
