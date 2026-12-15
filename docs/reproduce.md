@@ -122,6 +122,9 @@ The standalone route was checked against 30 published matrices and 120 extra mat
 
 `repair_candidates.py` reads the frozen v3 file and writes only revised pairs, with new IDs and a `revises` field. After preparing the public inputs, run the following. The screen uses Qwen3-4B greedy generation with no edits or forced ending, and J++ only on clue tokens at blocks 22 and 26. It is not an edit evaluation.
 
+<!-- PI/OpenAI: separate the causal prefix from the full rendered prompt. -->
+The screen tokenises the complete chat input once to locate the clue. For J++ it runs the model only through the final token overlapping the clue (`readout_prefix_len`). Use `prompt_ids[:readout_prefix_len]` to reproduce that input. Generation still gets the entire prompt. The displayed contrast still excludes words from the full user question, so a new question can change the six displayed words even with identical raw rankings. Earlier screens without `readout_prefix_len` used a full-prompt forward pass.
+
 ```sh
 uv run python scripts/data/repair_candidates.py
 uv run python .agents/skills/concept-swap-eval/scripts/check_pairs.py outputs/reviewed_repair_drafts.json

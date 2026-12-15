@@ -210,6 +210,14 @@ def diff_outside_clue(pair: dict) -> str:
     return ""
 
 
+def clue_prefix(ids: list[int], offsets: list[tuple[int, int]], start: int, end: int) -> tuple[list[int], list[int]]:
+    """Use the rendered token boundaries but exclude later tokens from the readout forward pass."""
+    positions = [i for i, (lo, hi) in enumerate(offsets) if lo < end and start < hi]
+    if not positions:
+        raise ValueError(f"No tokens overlap clue at characters {start}:{end}")
+    return ids[:positions[-1] + 1], positions
+
+
 def answer_bypass_in_top(top_tokens: list[str], answers: list[str], options: dict | list | None = None, k: int = 3) -> list[str]:
     """Return any answer word or alias that appears in the top-k clue readout (indicates direct-answer bypass)."""
     ans_words: set[str] = set()

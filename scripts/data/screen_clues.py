@@ -8,7 +8,7 @@ import torch
 from transformers import AutoModelForCausalLM, AutoTokenizer
 
 from causal_concept_swap.cards import pairs_missing_leads
-from causal_concept_swap.items import expand_pairs, manifest_errors, token_id_errors
+from causal_concept_swap.items import clue_prefix, expand_pairs, manifest_errors, token_id_errors
 
 LAYERS = (22, 26)
 MODEL = Path.home() / ".cache/huggingface/hub/models--Qwen--Qwen3-4B/snapshots/1cfa9a7208912126459214e8b04321603b3df60c"
@@ -48,9 +48,10 @@ def main():
             raise ValueError(f"{item['name']}: expected one nonempty clue")
         start = prompt.index(clue)
         enc = tok(prompt, add_special_tokens=False, return_offsets_mapping=True)
-        positions = [i for i, (lo, hi) in enumerate(enc.offset_mapping) if lo < start + len(clue) and start < hi]
+        prefix, positions = clue_prefix(enc.input_ids, enc.offset_mapping, start, start + len(clue))
         item["prompt_ids"] = enc.input_ids
-        ids = torch.tensor([enc.input_ids], device="cuda")
+        item["readout_prefix_len"] = len(prefix)
+        ids = torch.tensor([prefix], device="cuda")
         hs = model.model(input_ids=ids, use_cache=False, output_hidden_states=True).hidden_states
         item["clue_rows"] = []
         for layer in LAYERS:

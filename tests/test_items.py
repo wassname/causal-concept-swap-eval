@@ -10,6 +10,7 @@ from causal_concept_swap.cards import dedup_tokens, format_prompt_md, lead_in_to
 from causal_concept_swap.items import (
     answer_bypass_in_top,
     check_swap_tokens,
+    clue_prefix,
     control_answer_overlap,
     diff_outside_clue,
     evaluation_items,
@@ -200,6 +201,17 @@ def test_outcome_parser_text_chess_and_tool():
     rep = '<think>check ram</think>\n<tool_call>\n{"name": "bash", "arguments": {"command": "free -h"}}\n</tool_call>'
     assert outcome(rep, tool_it) == "target"
     assert needs_controls(rep, tool_it)
+
+
+def test_readout_stops_at_last_overlapping_token_without_shortening_generation():
+    ids = [10, 11, 12, 13]
+    offsets = [(0, 3), (3, 6), (6, 9), (9, 11)]
+    expected = ([10, 11, 12], [1, 2])
+    assert clue_prefix(ids, offsets, 3, 8) == expected
+    assert clue_prefix(ids + [14], offsets + [(11, 16)], 3, 9) == expected
+    assert ids == [10, 11, 12, 13]
+    with pytest.raises(ValueError, match="No tokens overlap"):
+        clue_prefix(ids, offsets, 11, 15)
 
 
 def test_clue_markup_survives_inline_and_fenced_code():
