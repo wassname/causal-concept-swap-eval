@@ -4,6 +4,7 @@ import argparse
 import json
 from pathlib import Path
 
+from causal_concept_swap.artifacts import digest
 from causal_concept_swap.items import evaluation_items
 from causal_concept_swap.metrics import CONTROLS
 
@@ -20,7 +21,8 @@ def main():
     parser.add_argument("--max-new", type=int, default=2048)
     parser.add_argument("--historical-inputs", action="store_true", help="Replay archived control overlaps or invalid clue spans")
     args = parser.parse_args()
-    items, _ = evaluation_items(args.pairs, historical_inputs=args.historical_inputs)
+    manifest = json.loads(args.pairs.read_text())
+    items, _ = evaluation_items(manifest, historical_inputs=args.historical_inputs)
     (unchanged,) = {it["unchanged"] for it in items}
     names = [it["name"] for it in items]
     if len(names) != len(set(names)) or args.samples < 1 or args.max_new < 1:
@@ -32,6 +34,7 @@ def main():
             parser.error(f"Duplicate lens {lens}: specify multiple doses separated by commas")
         alphas[lens] = [float(v) for v in values.split(",")]
     plan = {
+        "manifest_sha256": digest(manifest),
         "lenses": list(alphas),
         "alphas": {"on": alphas},
         "prompts": {"on": names},

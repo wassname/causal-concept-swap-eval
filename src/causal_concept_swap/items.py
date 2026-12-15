@@ -39,12 +39,9 @@ def control_answer_overlap(item: dict) -> list[str]:
     return [t for t in (CONTROL_TARGET, *CONTROL_SOURCES) if t.strip().casefold() in words]
 
 
-def expand_pairs(path: Path) -> tuple[list[dict], list[dict]]:
+def expand_pairs(path: Path | dict) -> tuple[list[dict], list[dict]]:
     """Expand each pair (a, b) into two directional swap items (a->b and b->a)."""
-    return _expand(json.loads(Path(path).read_text()))
-
-
-def _expand(d: dict) -> tuple[list[dict], list[dict]]:
+    d = path if isinstance(path, dict) else json.loads(Path(path).read_text())
     items = []
     for p in d["pairs"]:
         for s_key, t_key in (("a", "b"), ("b", "a")):
@@ -75,7 +72,7 @@ def manifest_errors(data: dict, *, historical_inputs: bool = False) -> list[str]
     """Mechanical checks shared by draft review, planning and generation."""
     errors = [] if data["pairs"] else ["empty manifest"]
     seen_ids, seen_seeds = set(), set()
-    items, _ = _expand(data)
+    items, _ = expand_pairs(data)
     for item in items:
         if item["name"].endswith(".a"):
             try:
@@ -146,9 +143,9 @@ def token_id_errors(items: list[dict], tokenizer) -> list[str]:
     return errors
 
 
-def evaluation_items(path: Path, *, historical_inputs: bool = False) -> tuple[list[dict], list[dict]]:
+def evaluation_items(path: Path | dict, *, historical_inputs: bool = False) -> tuple[list[dict], list[dict]]:
     """Reject invalid pairs at planning and generation, including hand-written plans."""
-    data = json.loads(path.read_text())
+    data = path if isinstance(path, dict) else json.loads(path.read_text())
     if not isinstance(historical_inputs, bool):
         raise ValueError("historical_inputs must be a JSON boolean")
     if data.get("version") == "draft-needs-screen":
@@ -160,7 +157,7 @@ def evaluation_items(path: Path, *, historical_inputs: bool = False) -> tuple[li
             continue
         if pair.get("prelocked_tokens") is not True:
             raise ValueError(f"{pair['pair']}: draft directions; require prelocked_tokens: true after review")
-    return _expand(data)
+    return expand_pairs(data)
 
 
 def seen_tokens(item: dict) -> list[str]:

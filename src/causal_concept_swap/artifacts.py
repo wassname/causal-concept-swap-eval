@@ -11,6 +11,14 @@ def digest(data) -> str:
     return hashlib.sha256(json.dumps(data, ensure_ascii=False).encode()).hexdigest()
 
 
+def checked_manifest(path: Path, metadata: dict) -> dict:
+    """Preserve key order: both option order and the rendered tool schema matter."""
+    data = json.loads(path.read_text())
+    if "manifest_sha256" in metadata and metadata["manifest_sha256"] != digest(data):
+        raise ValueError(f"{path}: manifest changed since planning or screening")
+    return data
+
+
 def resume_items(path: Path, signature: str, *, restart: bool) -> dict:
     if restart or not path.exists():
         path.write_text(json.dumps({"run_sha256": signature}) + "\n")

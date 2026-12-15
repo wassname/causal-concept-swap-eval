@@ -16,6 +16,7 @@ import random
 from collections import Counter, defaultdict
 from pathlib import Path
 
+from causal_concept_swap.artifacts import checked_manifest
 from causal_concept_swap.cards import (
     blind_span_readout,
     dedup_tokens,
@@ -199,8 +200,10 @@ def main() -> None:
     args = ap.parse_args()
 
     static_errs = validate_manifest(args.pairs, model_dir=args.model_dir)
-    pairs = json.loads(args.pairs.read_text())["pairs"]
-    screen_items = json.loads(args.screen.read_text())["items"]
+    screen = json.loads(args.screen.read_text())
+    config = screen.get("config", {})
+    pairs = checked_manifest(args.pairs, config.get("plan", config))["pairs"]
+    screen_items = screen["items"]
 
     by_cat: dict[str, list[dict]] = defaultdict(list)
     settings_by_cat: dict[str, Counter] = defaultdict(Counter)

@@ -35,7 +35,7 @@ _SRC_DIR = str(Path(__file__).resolve().parents[1] / "src")
 if _SRC_DIR not in sys.path:
     sys.path.insert(0, _SRC_DIR)
 
-from causal_concept_swap.artifacts import digest, resume_items  # noqa: E402
+from causal_concept_swap.artifacts import checked_manifest, digest, resume_items  # noqa: E402
 from causal_concept_swap.editing import (  # noqa: E402
     FUSED_RANK1_RULES,
     FusedLegacyPinvContext,
@@ -176,7 +176,8 @@ def main() -> None:
     t_start = time.perf_counter()
     uc = load_uc_module()
     plan = json.loads(Path(args.plan).read_text())
-    items, tools = uc.evaluation_items(Path(args.pairs), historical_inputs=plan.get("historical_inputs", False))
+    manifest = checked_manifest(Path(args.pairs), plan)
+    items, tools = uc.evaluation_items(manifest, historical_inputs=plan.get("historical_inputs", False))
     if args.names:
         keep = set(Path(args.names).read_text().split())
         assert keep <= {it["name"] for it in items}, keep - {it["name"] for it in items}

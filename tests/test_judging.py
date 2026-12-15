@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from causal_concept_swap.artifacts import digest, label_digest, resume_items
+from causal_concept_swap.artifacts import checked_manifest, digest, label_digest, resume_items
 from causal_concept_swap.coherence import RUBRIC_THINKING, checked_rating, coherence_rating, coherence_request
 from causal_concept_swap.items import CONTROL_SOURCES, CONTROL_TARGET, expand_pairs, prompt_control_hits
 
@@ -93,6 +93,22 @@ def test_coherence_request_includes_the_middle_of_long_replies():
     text = start + "middle of the reasoning" + end
     assert coherence_request(text)["state"]["excerpt"] == text
     assert digest(coherence_request(text)) != digest(coherence_request(start + "changed" + end))
+
+
+def test_plan_binds_tool_schema_even_with_unchanged_pair_ids(tmp_path, monkeypatch):
+    raw = json.loads((SCRIPTS.parent / "data/holdout_pairs.json").read_text())
+    raw["pairs"] = [next(p for p in raw["pairs"] if p["format"] == "tool")]
+    pairs, out = tmp_path / "pairs.json", tmp_path / "plan.json"
+    pairs.write_text(json.dumps(raw))
+    monkeypatch.setattr(sys, "argv", ["plan", str(pairs), str(out), "--lens", "jpp=1"])
+    runpy.run_path(str(SCRIPTS / "08_plan.py"))["main"]()
+    plan = json.loads(out.read_text())
+    pairs.write_text(json.dumps(raw, indent=4))
+    assert checked_manifest(pairs, plan) == raw
+    raw["tools"][0]["function"]["description"] = "Changed instruction"
+    pairs.write_text(json.dumps(raw))
+    with pytest.raises(ValueError, match="manifest changed"):
+        checked_manifest(pairs, plan)
 
 
 def test_resume_does_not_mix_configurations(tmp_path):

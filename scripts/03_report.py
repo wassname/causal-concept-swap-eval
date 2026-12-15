@@ -20,7 +20,7 @@ import argparse
 import json
 from pathlib import Path
 
-from causal_concept_swap.artifacts import command_reviews, label_digest, review_key
+from causal_concept_swap.artifacts import checked_manifest, command_reviews, label_digest, review_key
 from causal_concept_swap.coherence import checked_rating
 from causal_concept_swap.items import CONTROL_SOURCES, CONTROL_TARGET, control_answer_overlap, expand_pairs
 from causal_concept_swap.metrics import (
@@ -100,13 +100,13 @@ def main() -> None:
     d = json.loads(curve_path.read_text())
     labs_raw = json.loads(labels_path.read_text())
     jev = json.loads(jev_path.read_text())
-    expected, _ = expand_pairs(Path(args.pairs))
+    plan = d["config"]["plan"]
+    expected, _ = expand_pairs(checked_manifest(Path(args.pairs), plan))
     manifest = {it["name"]: it for it in expected}
     if len(manifest) != len(expected):
         raise ValueError("Duplicate pair ID in manifest")
 
     items = d["items"]
-    plan = d["config"]["plan"]
     mode = args.mode
     lenses = list(plan["lenses"])
     n_samples = int(plan.get("n_samples", 1))
