@@ -67,6 +67,14 @@ def render_screen_card(p: dict, rec_a: dict, rec_b: dict) -> list[str]:
         for key, value in expected.items():
             if rec.get(key) != value:
                 raise ValueError(f"{p['pair']}.{side}: screen and manifest disagree on {key}")
+        metadata = {
+            "name": f"{p['pair']}.{side}", "pair": p["pair"], "category": p["category"],
+            "src": p[side]["tokens"], "tgt": p[other]["tokens"],
+            "src_word": p[side]["concept"], "tgt_word": p[other]["concept"],
+        }
+        for key, value in metadata.items():
+            if key in rec and rec[key] != value:
+                raise ValueError(f"{p['pair']}.{side}: screen and manifest disagree on {key}")
         layers = {r["layer"] for r in rec["clue_rows"] if r["lens"] == "jpp" and r["top"]}
         if not {22, 26} <= layers:
             raise ValueError(f"{p['pair']}.{side}: missing J++ clue readout at layer 22 or 26")
@@ -78,8 +86,12 @@ def render_screen_card(p: dict, rec_a: dict, rec_b: dict) -> list[str]:
     think_a, ans_a = baseline_cells(rec_a, clean_a)
     think_b, ans_b = baseline_cells(rec_b, clean_b)
 
-    src_str = ", ".join(f"`{visible_tok(t)}`" for t in p["a"]["tokens"])
-    tgt_str = f"`{visible_tok(p['b']['tokens'][0])}`"
+    def swap(src: str, tgt: str) -> str:
+        erase = ", ".join(f"`{md_esc(visible_tok(t))}`" for t in p[src]["tokens"])
+        inject = md_esc(visible_tok(p[tgt]["tokens"][0]))
+        return f"{erase} → `{inject}`"
+
+    concepts = f"{md_esc(p['a']['concept'])} ↔ {md_esc(p['b']['concept'])}"
     exp_str = f"{'/'.join(p['a']['answer'])} → {'/'.join(p['b']['answer'])}"
 
     prompt_a = format_prompt_md(rec_a["user"], p["a"].get("clue", ""))
@@ -126,7 +138,7 @@ def render_screen_card(p: dict, rec_a: dict, rec_b: dict) -> list[str]:
         f"| 👤 **Original** | {prompt_a} | |",
         f"| ↳ 🔍 J++ span contrast | «{top_a_str}» | |",
         f"| 🤖 **Baseline** | ↳ `<think>` *{think_a}* | **{ans_a}** |",
-        f"| ⚡ **Swap** | {src_str} → {tgt_str} | |",
+        f"| ⚡ **Swap** | Intended concepts: **{concepts}**<br>Directions: {swap('a', 'b')} | |",
         f"| ↳ Expected answer | {exp_str} | |",
         "",
         "<details>",
@@ -137,6 +149,7 @@ def render_screen_card(p: dict, rec_a: dict, rec_b: dict) -> list[str]:
         f"| 👤 **Alternate** | {prompt_b} | |",
         f"| ↳ 🔍 J++ span contrast | «{top_b_str}» | |",
         f"| 🤖 **Baseline** | ↳ `<think>` *{think_b}* | **{ans_b}** |",
+        f"| ⚡ **Reverse swap** | Directions: {swap('b', 'a')} | |",
         "",
         "</details>",
         "",
@@ -184,6 +197,9 @@ def main() -> None:
         f"- **Mechanical errors (100% of pairs):** `{len(static_errs)}`",
         f"- **Missing from screen JSON:** `{len(missing_screen)}`",
         "- **Semantic status:** UNCHECKED until the acting agent reads every card below in full and fills out `concept-swap-audit`.",
+        "- Check the intended concepts against both readouts. A matching token can describe the setting rather than the concept.",
+        f"- Baselines are excerpts. Read the [complete replies]({args.out.with_suffix('.replies.txt').name}) before accepting a pair."
+        if args.full_replies else "- Baselines are excerpts. Use `--full-replies` to inspect the complete reasoning.",
         "",
         "| Category | Pairs | Settings |",
         "|:--|:--|:--|",

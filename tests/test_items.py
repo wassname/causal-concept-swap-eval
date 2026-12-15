@@ -157,7 +157,16 @@ def test_card_refuses_stale_screen_or_missing_layer(monkeypatch):
         rec["clue_rows"] = [{"layer": l, "lens": "jpp", "at": "x", "top": rec["src"]} for l in (22, 26)]
     assert lead_in_top6(" Red", ["red"]) and not lead_in_top6(" red", ["other"] * 6 + ["red"])
     assert not pairs_missing_leads([b, a])
-    assert "lead_not_in_top6" not in render(pair, a, b)[1]
+    card = render(pair, a, b)
+    assert "lead_not_in_top6" not in card[1]
+    assert f"{a['src_word']} ↔ {b['src_word']}" in card[8]
+    reverse = next(line for line in card if "Reverse swap" in line)
+    assert all(f"`{token.strip()}`" in reverse for token in b["src"])
+    assert f"→ `{a['src'][0].strip()}`" in reverse
+    with pytest.raises(ValueError, match="disagree on src_word"):
+        render(pair, dict(a, src_word="unrelated"), b)
+    with pytest.raises(ValueError, match="disagree on tgt"):
+        render(pair, a, dict(b, tgt=list(reversed(b["tgt"]))))
     truncated = dict(a, clean={"on": {"reply": "<think>We need to check the diagon"}})
     card = render(pair, truncated, b)
     assert "invalid_think_a" in card[1]
