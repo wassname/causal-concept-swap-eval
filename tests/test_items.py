@@ -149,6 +149,16 @@ def test_repaired_candidates_are_not_an_evaluation_split(tmp_path):
         assert not (control_answer_overlap(it) or seen_tokens(it) or seen_in_output(it))
 
 
+def test_shared_suffix_cannot_repeat_a_clue():
+    raw = json.loads((ROOT / "data/holdout_pairs.json").read_text())
+    pair = next(p for p in raw["pairs"] if p["format"] == "tool")
+    data = dict(raw, pairs=[pair])
+    evaluation_items(data)
+    pair["suffix"] = "Reminder: " + pair["b"]["clue"]
+    with pytest.raises(ValueError, match=r"\.b: expected one clue in the full prompt including suffix"):
+        evaluation_items(data)
+
+
 def test_draft_requires_explicit_approval_and_a_new_version(tmp_path):
     data = json.loads((ROOT / "data/drafts/reserve_pairs.json").read_text())
     pair = data["pairs"][0]
