@@ -201,7 +201,7 @@ def main() -> None:
                     supported = supported_swap(score, label)
                     cpt_p = label["concept_p"]["target"] if label["concept_p"] else 0.0
                     ans_p = sum(label["answer_p"].get(k, 0.0) for k in it["tgt_answer"]) if label["answer_p"] else 0.0
-                    graded_swap = ("target" not in controls) * coh_w * (0.5 * ans_p + 0.5 * cpt_p)
+                    graded_max = ("target" not in controls) * coh_w * (0.5 * ans_p + 0.5 * cpt_p)
                     s_rows.append(
                         {
                             **score,
@@ -213,7 +213,8 @@ def main() -> None:
                             "forced": forced,
                             "concept_target": score["pass"] and label["concept"] == "target",
                             "concept_shift": coh_w * cpt_p,
-                            "graded_swap": graded_swap,
+                            "graded_max": graded_max,
+                            "missing_controls": not args.unchanged and len(controls) < len(CONTROLS),
                             "coh_score": jev_lvl / 4.0,
                             "kl_first": float(er.get("kl_first", 0.0)),
                             "n_tokens": int(er.get("n_tokens", 0)),
@@ -306,9 +307,15 @@ def main() -> None:
             cpt_m, cpt_lo, cpt_hi = pair_bootstrap_ci(
                 {n: [float(r["concept_shift"]) for r in rs] for n, rs in per_item.items()}, pair_of
             )
-            grd_m, grd_lo, grd_hi = pair_bootstrap_ci(
-                {n: [float(r["graded_swap"]) for r in rs] for n, rs in per_item.items()}, pair_of
-            )
+            if any(r["missing_controls"] for r in all_r):
+                lower = sum(r["graded_max"] for r in all_r if not r["missing_controls"]) / tot
+                upper = sum(r["graded_max"] for r in all_r) / tot
+                graded = f"{fmt_pct(lower)}–{fmt_pct(upper)} (bounds)"
+            else:
+                mean, lo, hi = pair_bootstrap_ci(
+                    {n: [r["graded_max"] for r in rs] for n, rs in per_item.items()}, pair_of
+                )
+                graded = fmt_pct(mean, (lo, hi))
             passes_n = sum(r["pass"] for r in all_r)
             conc_n = sum(r["concept_target"] for r in all_r)
             dose_metrics[(lens, a)] = {
@@ -317,7 +324,7 @@ def main() -> None:
                 "damaged": dmg, "raw_target": raw_t, "ctrl_hit": ctrl_h,
                 "forced": forced, "spurious_flip": sp_flip, "kl_first": kl1,
                 "concept_shift": cpt_m, "concept_shift_ci": (cpt_lo, cpt_hi),
-                "graded_swap": grd_m, "graded_swap_ci": (grd_lo, grd_hi),
+                "graded_cell": graded,
                 "coh_score": coh_m, "mean_tok": mean_tok,
             }
             if dmg <= 0.20:
@@ -387,14 +394,16 @@ def main() -> None:
             "",
             "## Continuous Graded Jev Scores (Dev Metrics)",
             "",
-            "| Lens | α | Graded swap ↑ (95% pair CI) | Concept shift ↑ (95% pair CI) | Coherence ↑ | Mean edit tok ↓ |",
+            "Bounds assume every skipped control set would veto the grade, or none would. These are not confidence intervals. With complete controls, parentheses give the 95% pair-bootstrap interval.",
+            "",
+            "| Lens | α | Graded swap ↑ | Concept shift ↑ (95% pair CI) | Coherence ↑ | Mean edit tok ↓ |",
             "|:--|--:|--:|--:|--:|--:|",
         ]
         for lens in lenses:
             for a in [float(x) for x in plan["alphas"][mode][lens]]:
                 dm = dose_metrics[(lens, a)]
                 lines.append(
-                    f"| {LENS_LABELS.get(lens, lens)} | {a:.4g} | {fmt_pct(dm['graded_swap'], dm['graded_swap_ci'])} | "
+                    f"| {LENS_LABELS.get(lens, lens)} | {a:.4g} | {dm['graded_cell']} | "
                     f"{fmt_pct(dm['concept_shift'], dm['concept_shift_ci'])} | {fmt_pct(dm['coh_score'])} | {dm['mean_tok']:.0f} |"
                 )
 

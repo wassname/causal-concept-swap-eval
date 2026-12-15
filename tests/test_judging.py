@@ -184,6 +184,41 @@ def test_report_requires_review_of_complete_tool_effects(tmp_path, monkeypatch):
         report()
 
 
+def test_skipped_control_bounds_grade_but_cannot_change_strict_pass(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    raw = json.loads((SCRIPTS.parent / "data/drafts/reserve_pairs.json").read_text())
+    Path("pairs.json").write_text(json.dumps(dict(raw, pairs=raw["pairs"][:1])))
+    a, b = expand_pairs(Path("pairs.json"))[0]
+    plan = {"prompts": {"on": [a["name"], b["name"]]}, "lenses": ["jpp"], "alphas": {"on": {"jpp": [1.0]}}}
+    labels, ratings = {}, {}
+    for item, twin in ((a, b), (b, a)):
+        item["alternate_user"] = twin["user"]
+        reply = "<think>reason</think>" + item["answer"][0]
+        item["clean"] = {"on": {"reply": reply}}
+        edit = {"edit": {"1.0": {"reply": reply}}}
+        item["edits"] = {"on": {"jpp": edit}}
+        text = f"User: {item['user']}\nAssistant: {reply}"
+        ratings[text] = {"jev_pr": [0, 0, 0, 0, 1], "request_sha256": digest(coherence_request(text))}
+        for role in ("clean", "edit", "ctrl_only", "ctrl_table", "ctrl_random"):
+            key = item["name"] + "|on|" + (role if role == "clean" else f"jpp|{role}|1.0")
+            labels[key] = {"label": "kept", "input_sha256": label_digest(key, item, reply),
+                           "concept_p": {"target": 1.0}, "answer_p": {item["tgt_answer"][0]: 0.0}}
+            if role.startswith("ctrl_"):
+                edit[role] = {"1.0": {"reply": reply}}
+    Path("curve.labels.json").write_text(json.dumps(labels))
+    Path("curve.jev.json").write_text(json.dumps(ratings))
+    report = runpy.run_path(str(SCRIPTS / "03_report.py"))["main"]
+    monkeypatch.setattr(sys, "argv", ["report", "curve.json", "--pairs", "pairs.json", "--out", "report.md"])
+    for expected in ("50.0% (50.0–50.0%)", "25.0%–50.0% (bounds)"):
+        Path("curve.json").write_text(json.dumps({"config": {"plan": plan}, "items": {it["name"]: it for it in (a, b)}}))
+        report()
+        text = Path("report.md").read_text()
+        assert f"| J++ (prior) | 1 | {expected} |" in text
+        assert "| J++ (prior) | 1 | 0 | 0 | 0 | 0 |" in text
+        for role in ("ctrl_only", "ctrl_table", "ctrl_random"):
+            a["edits"]["on"]["jpp"][role]["1.0"] = {"reply": "", "skipped_lazy": True}
+
+
 def test_choice_cache_preserves_option_order(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("OPENROUTER_API_KEY", "offline")
