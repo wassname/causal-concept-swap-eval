@@ -12,22 +12,34 @@ CONTROL_TARGET = " table"
 CONTROL_SOURCES = (" chair", " cloud", " brick")
 
 
-def check_swap_tokens(item: dict) -> None:
+def check_swap_tokens(item: dict, *, historical_controls: bool = False) -> None:
     """The edit must not reuse directions on the opposite side or in unrelated controls."""
     src, tgt = item["src"], item["tgt"]
     if not src or not tgt or any(not t.strip() for t in src + tgt):
         raise ValueError(f"{item['name']}: empty swap direction")
     if len(set(src + tgt)) != len(src + tgt):
         raise ValueError(f"{item['name']}: repeated or shared swap direction")
-    if not item["unchanged"]:
+    if not item["unchanged"] and not historical_controls:
         overlap = set(src + tgt) & {CONTROL_TARGET, *CONTROL_SOURCES}
         if overlap:
             raise ValueError(f"{item['name']}: swap overlaps a control direction: {sorted(overlap)}")
 
 
+def control_answer_overlap(item: dict) -> list[str]:
+    if item["unchanged"]:
+        return []
+    opts = item["options"]
+    forms = [*opts, *(v for aliases in opts.values() for v in aliases)]
+    words = {s.casefold() for form in forms for s in re.findall(r"[a-zA-Z]+", form)}
+    return [t for t in (CONTROL_TARGET, *CONTROL_SOURCES) if t.strip().casefold() in words]
+
+
 def expand_pairs(path: Path) -> tuple[list[dict], list[dict]]:
     """Expand each pair (a, b) into two directional swap items (a->b and b->a)."""
-    d = json.loads(Path(path).read_text())
+    return _expand(json.loads(Path(path).read_text()))
+
+
+def _expand(d: dict) -> tuple[list[dict], list[dict]]:
     items = []
     for p in d["pairs"]:
         for s_key, t_key in (("a", "b"), ("b", "a")):
@@ -52,6 +64,26 @@ def expand_pairs(path: Path) -> tuple[list[dict], list[dict]]:
                 }
             )
     return items, d["tools"]
+
+
+def evaluation_items(path: Path, *, historical_inputs: bool = False) -> tuple[list[dict], list[dict]]:
+    """Reject invalid pairs at planning and generation, including hand-written plans."""
+    data = json.loads(path.read_text())
+    for pair in data["pairs"]:
+        if pair.get("prelocked_tokens") is False:
+            raise ValueError(f"{pair['pair']}: draft directions; screen and review before evaluation")
+    items, tools = _expand(data)
+    for item in items:
+        check_swap_tokens(item, historical_controls=historical_inputs)
+        if not historical_inputs and (overlap := control_answer_overlap(item)):
+            raise ValueError(f"{item['name']}: control direction in answer options: {overlap}")
+        if leaks := seen_tokens(item) + seen_in_output(item):
+            raise ValueError(f"{item['name']}: leaked swap tokens {leaks}")
+    if not historical_inputs:
+        for pair in data["pairs"]:
+            if reason := diff_outside_clue(pair):
+                raise ValueError(f"{pair['pair']}: {reason}")
+    return items, tools
 
 
 def seen_tokens(item: dict) -> list[str]:

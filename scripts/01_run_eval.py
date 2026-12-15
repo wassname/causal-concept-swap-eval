@@ -175,7 +175,8 @@ def main() -> None:
 
     t_start = time.perf_counter()
     uc = load_uc_module()
-    items, tools = uc.expand_pairs(Path(args.pairs))
+    plan = json.loads(Path(args.plan).read_text())
+    items, tools = uc.evaluation_items(Path(args.pairs), historical_inputs=plan.get("historical_inputs", False))
     if args.names:
         keep = set(Path(args.names).read_text().split())
         assert keep <= {it["name"] for it in items}, keep - {it["name"] for it in items}
@@ -183,12 +184,6 @@ def main() -> None:
     if args.limit > 0:
         items = items[: args.limit]
 
-    for it in items:
-        uc.check_swap_tokens(it)
-        leaks = uc.seen_tokens(it) + uc.seen_in_output(it)
-        if leaks:
-            raise ValueError(f"{it['name']}: leaked swap tokens {leaks}")
-    plan = json.loads(Path(args.plan).read_text())
     if args.n_samples is not None:
         plan["n_samples"] = int(args.n_samples)
     lazy_controls = bool(args.lazy_controls or plan.get("lazy_controls", False))

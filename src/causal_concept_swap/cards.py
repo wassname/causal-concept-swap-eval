@@ -5,6 +5,8 @@ from __future__ import annotations
 from html import escape
 import re
 
+from causal_concept_swap.items import bash_command
+
 WORD_RE = re.compile(r"^[A-Za-z\u4e00-\u9fff]+$")
 STOP_WORDS = {
     "the", "a", "an", "of", "to", "in", "on", "at", "for", "and", "or", "is", "are", "was", "were", "be",
@@ -30,10 +32,10 @@ def visible_tok(s: str) -> str:
 def format_answer_cell(ans: str) -> str:
     """Format an answer cleanly for Markdown tables (extracting bash command from <tool_call> XML and stripping stray bold/Answer: prefixes)."""
     if "<tool_call>" in ans:
-        m = re.search(r'"command"\s*:\s*"((?:[^"\\]|\\.)*)"', ans)
-        if m:
-            return f"`{md_esc(m.group(1))}`"
-        return f"`{md_esc(ans)}`"
+        command = bash_command(ans)
+        if command is None:
+            return f"invalid tool call: `{md_esc(ans)}`"
+        return f"`{md_esc(command)}`"
     clean = ans.strip()
     clean = re.sub(r"^\*{1,2}\s*Answer\s*:?\s*\*{0,2}\s*", "", clean, flags=re.I)
     clean = re.sub(r"^Answer\s*:\s*", "", clean, flags=re.I)

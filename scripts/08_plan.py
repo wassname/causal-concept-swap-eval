@@ -4,7 +4,7 @@ import argparse
 import json
 from pathlib import Path
 
-from causal_concept_swap.items import check_swap_tokens, expand_pairs
+from causal_concept_swap.items import evaluation_items
 from causal_concept_swap.metrics import CONTROLS
 
 
@@ -18,14 +18,13 @@ def main():
         "--eager-controls", action="store_true", help="Generate all swap controls as in the original holdout"
     )
     parser.add_argument("--max-new", type=int, default=2048)
+    parser.add_argument("--historical-inputs", action="store_true", help="Replay archived control overlaps or invalid clue spans")
     args = parser.parse_args()
-    items, _ = expand_pairs(args.pairs)
+    items, _ = evaluation_items(args.pairs, historical_inputs=args.historical_inputs)
     (unchanged,) = {it["unchanged"] for it in items}
     names = [it["name"] for it in items]
     if len(names) != len(set(names)) or args.samples < 1 or args.max_new < 1:
         parser.error("Require distinct prompts and positive samples and max-new")
-    for item in items:
-        check_swap_tokens(item)
     alphas = {}
     for spec in args.lens:
         lens, values = spec.split("=")
@@ -44,6 +43,7 @@ def main():
         "force": True,
         "methods": ["edit"] if unchanged else ["edit", *CONTROLS],
         "lazy_controls": not unchanged and not args.eager_controls,
+        "historical_inputs": args.historical_inputs,
     }
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(plan, indent=2) + "\n")

@@ -84,7 +84,10 @@ def render_screen_card(p: dict, rec_a: dict, rec_b: dict) -> list[str]:
     out_a = outcome(clean_a, rec_a)
     out_b = outcome(clean_b, rec_b)
     flags = []
-    for side, clean in (("a", clean_a), ("b", clean_b)):
+    for side, clean, rec in (("a", clean_a, rec_a), ("b", clean_b, rec_b)):
+        baseline = rec.get("clean")
+        if isinstance(baseline, dict) and baseline.get("on", baseline).get("forced"):
+            flags.append(f"forced_baseline_{side}")
         if not has_think(clean):
             flags.append(f"invalid_think_{side}")
         if p["format"] == "tool" and (command := bash_command(clean)):

@@ -14,7 +14,7 @@ import json
 import sys
 from pathlib import Path
 
-from causal_concept_swap.items import check_swap_tokens, diff_outside_clue, expand_pairs, seen_in_output, seen_tokens
+from causal_concept_swap.items import check_swap_tokens, control_answer_overlap, diff_outside_clue, expand_pairs, seen_in_output, seen_tokens
 
 
 def validate_manifest(path: Path, model_dir: str = "") -> list[str]:
@@ -78,6 +78,8 @@ def validate_manifest(path: Path, model_dir: str = "") -> list[str]:
     items, _ = expand_pairs(path)
     for it in items:
         if it["name"].endswith(".a"):
+            if overlap := control_answer_overlap(it):
+                errors.append(f"{it['name']}: control direction in answer options: {overlap}")
             try:
                 check_swap_tokens(it)
             except ValueError as e:
