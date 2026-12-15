@@ -472,7 +472,7 @@ def render_dev_pareto(summary: dict, out_png: Path, out_svg: Path) -> None:
 
 def render_domain_examples(out_png: Path, out_svg: Path) -> None:
     """Gurnee-style 2x4 visual gallery: one verified Qwen3-4B causal swap from each of the 8 domains."""
-    from matplotlib.patches import Circle, FancyBboxPatch, PathPatch
+    from matplotlib.patches import FancyBboxPatch, PathPatch
     from matplotlib.path import Path as MplPath
 
     plt.rcParams.update(
