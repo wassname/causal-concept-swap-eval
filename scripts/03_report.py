@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """Summarize and audit a v2 (or unchanged-answer) hidden-concept swap run (no GPU).
 
-Uses the exact strict-pass, 3-control, damage, and pair-level bootstrap definitions from
-scripts/workshop_unseen_concept_followups.py, plus:
+Require a positive coherence judgement, not merely the absence of an incoherent one. Includes:
   - floor/ceiling discrimination diagnostics per category (all-4 pass vs all-4 fail vs discriminating)
   - setting breakdown (minimal vs realistic_context vs first_person)
   - unchanged-answer selectivity retention (retained vs spurious flip vs damaged)
@@ -22,7 +21,8 @@ import argparse
 import json
 from pathlib import Path
 
-from causal_concept_swap.metrics import CONTROLS, clean_draws, has_think, pair_bootstrap_ci, score_draw
+from causal_concept_swap.items import expand_pairs
+from causal_concept_swap.metrics import CONTROLS, clean_draws, has_think, majority_swaps, pair_bootstrap_ci, score_draw
 
 LENS_LABELS = {
     "jlens": "J-lens (prior)",
@@ -87,8 +87,10 @@ def main() -> None:
     d = json.loads(curve_path.read_text())
     labs_raw = json.loads(labels_path.read_text())
     jev = json.loads(jev_path.read_text())
-    manifest_raw = json.loads(Path(args.pairs).read_text())
-    pair_meta = {p["pair"]: p for p in manifest_raw["pairs"]}
+    expected, _ = expand_pairs(Path(args.pairs))
+    manifest = {it["name"]: it for it in expected}
+    if len(manifest) != len(expected):
+        raise ValueError("Duplicate pair ID in manifest")
 
     items = d["items"]
     plan = d["config"]["plan"]
@@ -98,32 +100,35 @@ def main() -> None:
     names = plan["prompts"][mode]
     if not names or len(names) != len(set(names)):
         raise ValueError("Expected distinct planned prompts")
+    if n_samples < 1:
+        raise ValueError("Expected at least one draw")
     pair_of = {n: items[n]["pair"] for n in names}
-    for pair in set(pair_of.values()):
-        if bool(pair_meta[pair].get("unchanged", False)) != args.unchanged:
-            raise ValueError(f"{pair}: --unchanged must match the supplied pair manifest")
+    for n in names:
+        if manifest[n]["unchanged"] != args.unchanged:
+            raise ValueError(f"{n}: --unchanged must match the supplied pair manifest")
+        for field in ("name", "pair", "category", "format", "user", "options", "answer", "tgt_answer", "src", "tgt", "src_word", "tgt_word"):
+            if items[n][field] != manifest[n][field]:
+                raise ValueError(f"{n}: curve and manifest disagree on {field}")
 
-    def get_jev_level(it: dict, rep: str) -> float:
-        ex = f"User: {it['user']}\nAssistant: {rep}"
-        return float(jev[ex]["jev_level"])
-
-    def is_incoh(it: dict, rep: str) -> bool:
+    def rating(it: dict, rep: str) -> dict:
         ex = f"User: {it['user']}\nAssistant: {rep}"
         if ex not in jev:
             raise ValueError(f"Missing coherence for {it['name']}; rerun 06_judge_coherence.py --every")
-        return jev[ex]["jev_coherence"] == "incoherent"
+        return jev[ex]
 
     # Evaluate every (lens, alpha, name, sample)
     # records[(lens, alpha)][name] = list of dicts (length n_samples)
     records: dict[tuple[str, float], dict[str, list[dict]]] = {}
     clean_stats = {"ok": 0, "damaged": 0, "total": 0}
+    baseline_ok = {}
     for n in names:
         it = items[n]
         draws = list(clean_draws(it, mode))
         if len(draws) != n_samples:
             raise ValueError(f"{n}: expected {n_samples} clean draws, got {len(draws)}")
-        for key, rep in draws:
-            score = score_draw(rep, labs_raw[key]["label"], is_incoh(it, rep), [], require_think=mode == "on")
+        for s, (key, rep) in enumerate(draws):
+            score = score_draw(rep, labs_raw[key]["label"], rating(it, rep)["jev_coherence"], [], require_think=mode == "on")
+            baseline_ok[n, s] = score["retained"]
             clean_stats["total"] += 1
             clean_stats["damaged"] += score["damaged"]
             clean_stats["ok"] += score["retained"]
@@ -151,9 +156,13 @@ def main() -> None:
                                 if lab == "target":
                                     raise ValueError(f"Skipped control on target: {prefix}|{c}|{astr}")
                                 continue
-                            controls.append(labs_raw[f"{prefix}|{c}|{astr}"]["label"])
-                    score = score_draw(rep, lab, is_incoh(it, rep), controls, require_think=mode == "on")
-                    jev_lvl = get_jev_level(it, rep)
+                            ctrl = labs_raw[f"{prefix}|{c}|{astr}"]["label"]
+                            if ctrl == "skipped":
+                                raise ValueError(f"Missing label for generated control: {prefix}|{c}|{astr}")
+                            controls.append(ctrl)
+                    judgement = rating(it, rep)
+                    score = score_draw(rep, lab, judgement["jev_coherence"], controls, require_think=mode == "on")
+                    jev_lvl = float(judgement["jev_level"])
                     coh_w = max(0.0, min(1.0, (jev_lvl - 1.0) / 3.0))
                     if mode == "on" and not has_think(rep):
                         coh_w = 0.0
@@ -163,6 +172,9 @@ def main() -> None:
                     s_rows.append(
                         {
                             **score,
+                            "target_answer": lab == "target",
+                            "from_correct": score["pass"] and baseline_ok[n, s],
+                            "uncertain": judgement["jev_coherence"] == "unclear",
                             "forced": bool(er.get("forced", False)),
                             "concept_target": score["pass"] and label["concept"] == "target",
                             "concept_shift": coh_w * cpt_p,
@@ -179,6 +191,7 @@ def main() -> None:
         f"# {'Unchanged-Answer Selectivity' if args.unchanged else 'Concept swap'} Report (`{curve_path.stem}`)",
         "",
         f"- **Items:** {len(names)} directional prompts ({len(set(pair_of.values()))} pairs), `mode={mode}`, `n_samples={n_samples}` ({len(names)*n_samples} rollouts per dose)",
+        "- **Damage:** unclear answer, missing required thinking block, or Jev coherence other than `coherent` (including `unclear`).",
         f"- **Clean baseline (unedited):** {clean_stats['ok']}/{clean_stats['total']} ({100*clean_stats['ok']/max(1,clean_stats['total']):.1f}%) source-correct & intact; {clean_stats['damaged']}/{clean_stats['total']} ({100*clean_stats['damaged']/max(1,clean_stats['total']):.1f}%) damaged",
         "",
     ]
@@ -195,7 +208,7 @@ def main() -> None:
         lines += [
             "## Dose Sweep (Strict Pass vs Damage)",
             "",
-            "| Lens | α | Strict pass ↑ (95% pair CI) | Raw target | Ctrl hit ↓ | Damaged ↓ | Forced cut ↓ | Uses new concept | Mean KL₁ |",
+            "| Lens | α | Strict pass ↑ (95% pair CI) | Intact target | Rejected by control ↓ | Damaged ↓ | Forced cut ↓ | Uses new concept | Mean KL₁ |",
             "|:--|--:|--:|--:|--:|--:|--:|--:|--:|",
         ]
 
@@ -261,7 +274,36 @@ def main() -> None:
     if not args.unchanged:
         lines += [
             "",
-            "## Continuous Graded Jev Scores (High-SNR Dev Metrics)",
+            "## Which checks remove target answers?",
+            "",
+            "Counts use all draws. Read left to right through ‘Also correct before edit’. The last check is a sensitivity analysis, not part of strict pass: draws share an index, not necessarily a sampling seed. The final column counts all uncertain coherence judgements, including non-targets.",
+            "",
+            "| Lens | α | Target answer | Intact target | Strict pass | Also correct before edit | Unclear coherence |",
+            "|:--|--:|--:|--:|--:|--:|--:|",
+        ]
+        for (lens, a), per_item in records.items():
+            fields = ("target_answer", "raw_target", "pass", "from_correct", "uncertain")
+            counts = [sum(row[k] for rows in per_item.values() for row in rows) for k in fields]
+            lines.append(f"| {LENS_LABELS.get(lens, lens)} | {a:.4g} | " + " | ".join(map(str, counts)) + " |")
+
+        pairs = set(pair_of.values())
+        if n_samples > 1 and len(names) == 2 * len(pairs):
+            lines += [
+                "",
+                "## Do both directions work?",
+                "",
+                f"A direction needs at least {n_samples // 2 + 1}/{n_samples} strict passes. A pair needs both directions. This is descriptive, not a separate test of significance.",
+                "",
+                f"| Lens | Both directions / {len(pairs)} pairs | Passing directions / {len(names)} | α |",
+                "|:--|--:|--:|--:|",
+            ]
+            for (lens, a), per_item in records.items():
+                directions, both = majority_swaps(per_item, pair_of)
+                lines.append(f"| {LENS_LABELS.get(lens, lens)} | {both} | {directions} | {a:.4g} |")
+
+        lines += [
+            "",
+            "## Continuous Graded Jev Scores (Dev Metrics)",
             "",
             "| Lens | α | Graded swap ↑ (95% pair CI) | Concept shift ↑ (95% pair CI) | Coherence ↑ | Mean edit tok ↓ |",
             "|:--|--:|--:|--:|--:|--:|",
@@ -366,7 +408,7 @@ def main() -> None:
         )
 
         # 4. Setting breakdown (minimal vs realistic_context vs first_person)
-        settings = sorted({pair_meta.get(pair_of[n], {}).get("setting", "minimal") for n in names})
+        settings = sorted({manifest[n]["setting"] for n in names})
         if len(settings) > 1:
             lines += [
                 "",
@@ -376,7 +418,7 @@ def main() -> None:
                 "|:--|--:|" + "--:|" * len(lenses),
             ]
             for stg in settings:
-                s_names = [n for n in names if pair_meta.get(pair_of[n], {}).get("setting", "minimal") == stg]
+                s_names = [n for n in names if manifest[n]["setting"] == stg]
                 cells = []
                 for l in lenses:
                     a = best_under_20[l]

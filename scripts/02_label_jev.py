@@ -131,11 +131,13 @@ def clear_question(item: dict) -> dict:
 
 
 def call(req: dict) -> dict:
-    key = hashlib.sha256(json.dumps(req, sort_keys=True).encode()).hexdigest()
-    path = CACHE / f"{key}.json"
+    body = json.dumps(req).encode()
+    # Choice order is experimental input. Never reuse the old sorted-key choice cache.
+    choice = any(q["type"] == "choice" for q in req["questions"].values())
+    cache_input = b"ordered-v1:" + body if choice else json.dumps(req, sort_keys=True).encode()
+    path = CACHE / f"{hashlib.sha256(cache_input).hexdigest()}.json"
     if path.exists():
         return json.loads(path.read_text())
-    body = json.dumps(req).encode()
     for attempt in range(6):
         try:
             r = urllib.request.Request(URL, data=body, headers={"Authorization": "Bearer " + os.environ["OPENROUTER_API_KEY"],

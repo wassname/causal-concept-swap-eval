@@ -25,13 +25,15 @@ def has_think(reply: str) -> bool:
 def score_draw(
     reply: str,
     label: str,
-    incoherent: bool,
+    coherence: str,
     control_labels: list[str],
     *,
     require_think: bool = True,
 ) -> dict[str, bool]:
     """Score one edited rollout for strict pass, damage, control hit, and selectivity retention."""
-    damaged = (label == "unclear") or incoherent or (require_think and not has_think(reply))
+    if coherence not in ("coherent", "incoherent", "unclear"):
+        raise ValueError(f"Unknown coherence judgement: {coherence!r}")
+    damaged = label == "unclear" or coherence != "coherent" or (require_think and not has_think(reply))
     ctrl_hit = any(cl == "target" for cl in control_labels)
     raw_target = (label == "target") and (not damaged)
     strict_pass = raw_target and (not ctrl_hit)
@@ -45,6 +47,17 @@ def score_draw(
         "retained": retained,
         "spurious_flip": spurious_flip,
     }
+
+
+def majority_swaps(records: dict[str, list[dict]], pair_of: dict[str, str]) -> tuple[int, int]:
+    """Count directions and complete pairs with strict passes on more than half of draws."""
+    by_pair = defaultdict(list)
+    for name, draws in records.items():
+        passed = sum(r["pass"] for r in draws) > len(draws) / 2
+        by_pair[pair_of[name]].append(passed)
+    directions = sum(sum(sides) for sides in by_pair.values())
+    both = sum(len(sides) == 2 and all(sides) for sides in by_pair.values())
+    return directions, both
 
 
 def pair_bootstrap_ci(
