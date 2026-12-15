@@ -147,6 +147,30 @@ def test_repaired_candidates_are_not_an_evaluation_split(tmp_path):
         assert not (control_answer_overlap(it) or seen_tokens(it) or seen_in_output(it))
 
 
+def test_draft_requires_explicit_approval_and_a_new_version(tmp_path):
+    data = json.loads((ROOT / "data/drafts/reserve_pairs.json").read_text())
+    pair = data["pairs"][0]
+    data["pairs"] = [pair]
+    path = tmp_path / "pairs.json"
+    pair["prelocked_tokens"] = True
+    path.write_text(json.dumps(data))
+    with pytest.raises(ValueError, match="draft directions"):
+        evaluation_items(path, historical_inputs=True)
+    data["version"] = "reviewed"
+    del pair["prelocked_tokens"]
+    path.write_text(json.dumps(data))
+    with pytest.raises(ValueError, match="prelocked_tokens"):
+        evaluation_items(path)
+    with pytest.raises(ValueError, match="JSON boolean"):
+        evaluation_items(path, historical_inputs="false")
+    for flag in (False, "false", "true", None, 0, 1):
+        pair["prelocked_tokens"] = flag
+        path.write_text(json.dumps(data))
+        for historical in (False, True):
+            with pytest.raises(ValueError, match="prelocked_tokens"):
+                evaluation_items(path, historical_inputs=historical)
+
+
 def test_card_refuses_stale_screen_or_missing_layer(monkeypatch):
     scripts = ROOT / ".agents/skills/concept-swap-eval/scripts"
     monkeypatch.syspath_prepend(str(scripts))

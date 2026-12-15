@@ -149,11 +149,17 @@ def token_id_errors(items: list[dict], tokenizer) -> list[str]:
 def evaluation_items(path: Path, *, historical_inputs: bool = False) -> tuple[list[dict], list[dict]]:
     """Reject invalid pairs at planning and generation, including hand-written plans."""
     data = json.loads(path.read_text())
-    for pair in data["pairs"]:
-        if pair.get("prelocked_tokens") is False:
-            raise ValueError(f"{pair['pair']}: draft directions; screen and review before evaluation")
+    if not isinstance(historical_inputs, bool):
+        raise ValueError("historical_inputs must be a JSON boolean")
+    if data.get("version") == "draft-needs-screen":
+        raise ValueError("draft directions: review before assigning an evaluation version")
     if errors := manifest_errors(data, historical_inputs=historical_inputs):
         raise ValueError("\n".join(errors))
+    for pair in data["pairs"]:
+        if historical_inputs and "prelocked_tokens" not in pair:
+            continue
+        if pair.get("prelocked_tokens") is not True:
+            raise ValueError(f"{pair['pair']}: draft directions; require prelocked_tokens: true after review")
     return _expand(data)
 
 
