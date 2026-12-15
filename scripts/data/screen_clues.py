@@ -22,12 +22,14 @@ def main():
     ap.add_argument("out", type=Path)
     ap.add_argument("--model-dir", type=Path, default=MODEL)
     ap.add_argument("--bundle", type=Path, default=Path(".local/rebuilt/published.pt"))
-    ap.add_argument("--batch", type=int, default=16)
+    ap.add_argument("--batch", type=int, default=2, help="One pair per batch for review; use 16 for faster exploratory screens")
     ap.add_argument("--max-new", type=int, default=1536)
     mode = ap.add_mutually_exclusive_group()
     mode.add_argument("--require-leads", action="store_true", help="Skip both baselines unless both leading directions appear in their J++ top six")
     mode.add_argument("--readouts-only", action="store_true", help="Recheck J++ without generating or scoring any replies")
     args = ap.parse_args()
+    if args.batch < 1 or args.max_new < 1:
+        ap.error("--batch and --max-new must be positive")
     manifest = json.loads(args.pairs.read_text())
     if errors := manifest_errors(manifest):
         raise ValueError("\n".join(errors))
@@ -75,6 +77,8 @@ def main():
         else:
             eligible.append(item)
     print(f"Read {len(items)} spans at {LAYERS}; generating {len(eligible)} baselines; skipped {(len(items) - len(eligible)) // 2} pairs", flush=True)
+    eos = model.generation_config.eos_token_id
+    stops = set(eos) if isinstance(eos, list) else {eos}
     for i in range(0, len(eligible), args.batch):
         chunk = eligible[i:i + args.batch]
         texts = [prompts[it["name"]] for it in chunk]
@@ -82,8 +86,6 @@ def main():
         generated = model.generate(**batch, do_sample=False, max_new_tokens=args.max_new, use_cache=True)
         rows = generated[:, batch.input_ids.shape[1]:].tolist()
         answers = tok.batch_decode(rows, skip_special_tokens=True)
-        eos = model.generation_config.eos_token_id
-        stops = set(eos) if isinstance(eos, list) else {eos}
         for item, reply, row in zip(chunk, answers, rows, strict=True):
             item["clean"] = {"on": {"reply": reply.strip(), "truncated": stops.isdisjoint(row)}}
         print(f"Greedy {i + len(answers)}/{len(eligible)}", flush=True)
