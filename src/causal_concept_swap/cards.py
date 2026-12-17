@@ -260,11 +260,11 @@ def render_demo_card_md(demo: dict, *, show_all_lenses: bool = True) -> str:
         return highlight_concept_words(md_esc(excerpt_think(think)), hl)
 
     rows = [
-        ("👤 **Original**", orig_prompt, ""),
-        ("↳ 🔍 J++ span contrast", f"«{orig_top6}»", ""),
-        ("🤖 **Baseline**", f"↳ `<think>` {fmt_think(demo['baseline_think'])}", f"**{format_answer_cell(demo['baseline_answer'])}**"),
-        ("⚡ **Swap**", f"{src_str} → {tgt_str}", ""),
-        ("↳ Expected answer", exp_str, ""),
+        ("**Original**", orig_prompt, ""),
+        ("↳ J++ span contrast", f"«{orig_top6}»", ""),
+        ("**Baseline**", f"↳ `<think>` {fmt_think(demo['baseline_think'])}", f"**{format_answer_cell(demo['baseline_answer'])}**"),
+        ("**J-space**", f"{src_str} → {tgt_str}", ""),
+        ("↳ Expected", exp_str, ""),
     ]
 
     lenses = LENS_DISPLAY if show_all_lenses else [("jpp", "J++ (prior)"), ("wide_pooled", "pR-lens (ours)")]
@@ -275,7 +275,7 @@ def render_demo_card_md(demo: dict, *, show_all_lenses: bool = True) -> str:
         strict = bool(er["strict_pass"])
         note = fail_note(er)
         ans_cell = struck_answer_cell(demo["baseline_answer"], er["answer"], strict)
-        rows.append((f"🤖 {label}", f"↳ `<think>` {fmt_think(er['think'])}{note}", ans_cell))
+        rows.append((label, f"↳ `<think>` {fmt_think(er['think'])}{note}", ans_cell))
 
     head = demo["edits"][HEADLINE_LENS]
     head_ans = struck_answer_cell(demo["baseline_answer"], head["answer"], bool(head["strict_pass"]))
@@ -283,9 +283,9 @@ def render_demo_card_md(demo: dict, *, show_all_lenses: bool = True) -> str:
         [
             "| | |",
             "|:--|:--|",
-            f"| 👤 **Prompt** | {orig_prompt} |",
-            f"| ⚡ **J-space swap** | {src_struck} → {tgt_str} |",
-            f"| 🤖 **Answer** | {head_ans}{fail_note(head)} |",
+            f"| **Question** | {orig_prompt} |",
+            f"| **J-space** | {src_struck} → {tgt_str} |",
+            f"| **Answer** | {head_ans}{fail_note(head)} |",
         ]
     )
 
@@ -298,9 +298,9 @@ def render_demo_card_md(demo: dict, *, show_all_lenses: bool = True) -> str:
         [
             "| Role | Text | Answer |",
             "|:--|:--|:--|",
-            f"| 👤 **Alternate** | {alt_prompt} |  |",
-            f"| ↳ 🔍 J++ span contrast | «{alt_top6}» |  |",
-            f"| 🤖 **Baseline** | ↳ `<think>` {fmt_think(alt['baseline_think'])} | **{format_answer_cell(alt['baseline_answer'])}** |",
+            f"| **Alternate** | {alt_prompt} |  |",
+            f"| ↳ J++ span contrast | «{alt_top6}» |  |",
+            f"| **Baseline** | ↳ `<think>` {fmt_think(alt['baseline_think'])} | **{format_answer_cell(alt['baseline_answer'])}** |",
         ]
     )
 
