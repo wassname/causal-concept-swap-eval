@@ -57,6 +57,8 @@ TOOL_ACTIONS = {
     "passwd": "changes a user account password",
     "id": "prints user and group IDs",
     "ssh": "opens a remote shell session over SSH",
+    "scp": "copies files securely to or from a remote host over SSH",
+    "file": "determines the file type of a file",
 }
 
 
