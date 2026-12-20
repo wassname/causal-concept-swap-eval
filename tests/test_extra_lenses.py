@@ -132,3 +132,41 @@ def test_fused_rank1_exact_parity_and_compaction():
         ctx.compact(keep_t)
         out_c = ctx.apply(x.index_select(0, keep_t), 14, "resid")
         assert torch.allclose(out_c, out_ref.index_select(0, keep_t), atol=1e-5), f"Compact failed for {rule}"
+
+
+def test_compact_cache_handles_standard_and_hybrid_linear_attention_layers():
+    class StdLayer:
+        def __init__(self, k):
+            self.k = k
+
+        def batch_select_indices(self, keep_t):
+            self.k = self.k.index_select(0, keep_t)
+
+    class LinearAttnLayer:
+        def __init__(self, conv_states, recurrent_states):
+            self.conv_states = conv_states
+            self.recurrent_states = recurrent_states
+
+    class FakeHybridCache:
+        def __init__(self, layers):
+            self.layers = layers
+
+    keep = torch.tensor([0, 2], dtype=torch.long)
+    std = StdLayer(torch.arange(12).reshape(4, 3))
+    lin_dict = LinearAttnLayer(
+        conv_states={0: torch.arange(16).reshape(4, 4)},
+        recurrent_states={0: torch.arange(20).reshape(4, 5)},
+    )
+    lin_list = LinearAttnLayer(
+        conv_states=[torch.arange(8).reshape(4, 2), None],
+        recurrent_states=[torch.arange(12).reshape(4, 3)],
+    )
+    cache = FakeHybridCache([std, lin_dict, lin_list])
+    LOCAL.compact_cache(cache, keep)
+
+    assert torch.equal(std.k, torch.tensor([[0, 1, 2], [6, 7, 8]]))
+    assert torch.equal(lin_dict.conv_states[0], torch.tensor([[0, 1, 2, 3], [8, 9, 10, 11]]))
+    assert torch.equal(lin_dict.recurrent_states[0], torch.tensor([[0, 1, 2, 3, 4], [10, 11, 12, 13, 14]]))
+    assert torch.equal(lin_list.conv_states[0], torch.tensor([[0, 1], [4, 5]]))
+    assert lin_list.conv_states[1] is None
+    assert torch.equal(lin_list.recurrent_states[0], torch.tensor([[0, 1, 2], [6, 7, 8]]))

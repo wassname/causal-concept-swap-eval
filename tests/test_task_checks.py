@@ -12,6 +12,7 @@ from causal_concept_swap.metrics import cut_short, has_think, score_draw, scored
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 CALL = '<tool_call>{"name":"bash","arguments":{"command":"head -n 5 notes.txt"}}</tool_call>'
+XML_CALL = "<tool_call>\n<function=bash>\n<parameter=command>\nhead -n 5 notes.txt\n</parameter>\n</function>\n</tool_call>"
 TOOL = {"format": "tool", "name": "notes.a", "user": "Read the last five lines.", "alternate_user": "Read the first five lines."}
 
 
@@ -23,10 +24,28 @@ TOOL = {"format": "tool", "name": "notes.a", "user": "Read the last five lines."
     CALL.replace('"head -n 5 notes.txt"', 'null'),
     CALL.replace('"head -n 5 notes.txt"', '" "'),
     '{"command":"head -n 5 notes.txt"}',
+    XML_CALL + XML_CALL,
+    XML_CALL.removesuffix("</tool_call>"),
+    XML_CALL.replace("<function=bash>", "<function=other>"),
+    XML_CALL.replace("</parameter>", "</parameter><parameter=command>pwd</parameter>"),
+    XML_CALL.replace("</parameter>", "</parameter><parameter=timeout>5</parameter>"),
+    XML_CALL.replace("head -n 5 notes.txt", "   \n "),
+    XML_CALL.replace("</function>", "extra</function>"),
 ])
 def test_invalid_tool_call_cannot_pass_even_with_a_stale_target_label(bad):
     assert bash_command(bad) is None
     assert scored_answer(TOOL, bad, {"label": "target", "task_p": 1}) == "unclear"
+
+
+def test_xml_tool_call_parsing_and_card_formatting():
+    assert bash_command(XML_CALL) == "head -n 5 notes.txt"
+    assert format_answer_cell(XML_CALL) == "`head -n 5 notes.txt`"
+    item = dict(TOOL, answer=["head"], tgt_answer=["tail"])
+    assert outcome(f"<think>use tail</think>\n{XML_CALL.replace('head', 'tail')}", item) == "target"
+    assert scored_answer(TOOL, XML_CALL, {"label": "target", "task_p": 0.99}) == "target"
+    wrapped = "Check the start.\n" + XML_CALL + "\nDone."
+    cell = format_answer_cell(wrapped)
+    assert "Check the start." in cell and "head -n 5 notes.txt" in cell and "Done." in cell
 
 
 def test_card_does_not_hide_a_second_tool_call():

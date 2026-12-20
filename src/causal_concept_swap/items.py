@@ -285,8 +285,14 @@ def _unique_fields(pairs: list[tuple]) -> dict:
     return fields
 
 
+_XML_BASH_CALL_RE = re.compile(
+    r"^\s*<function=bash>\s*<parameter=command>(.*?)</parameter>\s*</function>\s*$",
+    re.DOTALL,
+)
+
+
 def bash_command(reply: str) -> str | None:
-    """Read exactly one complete Bash tool call. Never execute generated text."""
+    """Read exactly one complete Bash tool call (JSON or Qwen3.5 XML). Never execute generated text."""
     text = final_text(reply)
     if text.count("<tool_call>") != 1 or text.count("</tool_call>") != 1:
         return None
@@ -297,6 +303,15 @@ def bash_command(reply: str) -> str | None:
     try:
         call = json.loads(body, object_pairs_hook=_unique_fields)
     except ValueError:
+        if (
+            body.count("<function=") == 1
+            and body.count("</function>") == 1
+            and body.count("<parameter=") == 1
+            and body.count("</parameter>") == 1
+        ):
+            m = _XML_BASH_CALL_RE.fullmatch(body)
+            if m and (cmd := m.group(1).strip()):
+                return cmd
         return None
     match call:
         case {"name": "bash", "arguments": {"command": str(command)}} if command.strip():

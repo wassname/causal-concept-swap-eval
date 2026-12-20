@@ -29,7 +29,6 @@ from pathlib import Path
 
 import torch
 from transformers import AutoModelForCausalLM, AutoTokenizer
-from transformers.cache_utils import DynamicCache
 
 _SRC_DIR = str(Path(__file__).resolve().parents[1] / "src")
 if _SRC_DIR not in sys.path:
@@ -60,6 +59,27 @@ METHODS = ("edit", "ctrl_only", "ctrl_table", "ctrl_random")
 NEW_TOKENS = {"off": 48, "on": 1536}
 FORCE_SUFFIX = "\n\nI should answer now.\n</think>\n\n"
 FORCE_TOKENS = 64
+
+
+def compact_cache(cache, keep_t: torch.Tensor) -> None:
+    """Drop finished batch rows from DynamicCache, including hybrid LinearAttentionLayer states."""
+    if hasattr(cache, "layers"):
+        for layer in cache.layers:
+            if hasattr(layer, "batch_select_indices"):
+                layer.batch_select_indices(keep_t)
+            else:
+                for attr in ("conv_states", "recurrent_states"):
+                    states = getattr(layer, attr, None)
+                    if isinstance(states, list):
+                        for i, t in enumerate(states):
+                            if isinstance(t, torch.Tensor):
+                                states[i] = t.index_select(0, keep_t).contiguous()
+                    elif isinstance(states, dict):
+                        for k, t in list(states.items()):
+                            if isinstance(t, torch.Tensor):
+                                states[k] = t.index_select(0, keep_t).contiguous()
+    else:
+        cache.batch_select_indices(keep_t)
 
 
 def sample_next_token(
@@ -226,15 +246,22 @@ def main() -> None:
         ).to(dev).eval()
         W_U_cpu = model.lm_head.weight.detach().float().cpu()
         W_U_mean_cpu = W_U_cpu.mean(dim=0, keepdim=True)
-        norm_w_cpu = model.model.norm.weight.detach().float().cpu()
+        norm_mod = model.model.norm
+        norm_w_cpu = norm_mod.weight.detach().float().cpu()
+        if "Qwen3_5" in type(norm_mod).__name__ or "Gemma" in type(norm_mod).__name__:
+            norm_w_cpu = norm_w_cpu + 1.0
         EOS = {tok.convert_tokens_to_ids("<|im_end|>"), tok.convert_tokens_to_ids("<|endoftext|>")}
         PAD = tok.convert_tokens_to_ids("<|endoftext|>")
         force_ids = tok.encode(FORCE_SUFFIX, add_special_tokens=False)
 
-        print(f"Loading compact 4-lens fp16 bundle on CPU RAM from {args.lens_bundle}...", flush=True)
+        print(f"Loading lens bundle on CPU RAM from {args.lens_bundle}...", flush=True)
         J_cpu = torch.load(args.lens_bundle, map_location="cpu", weights_only=True)
         lens_meta: dict[str, dict] = {}
+        if isinstance(J_cpu.get("meta"), dict):
+            lens_meta.update(J_cpu["meta"])
         mean_h_cpu: dict[int, torch.Tensor] = {}
+        if isinstance(J_cpu.get("mean_h"), dict):
+            mean_h_cpu = {int(l): t.float().cpu() for l, t in J_cpu["mean_h"].items()}
         if args.extra_lens_bundle:
             print(f"Loading additive extra-lens bundle from {args.extra_lens_bundle}...", flush=True)
             extra_cpu = torch.load(args.extra_lens_bundle, map_location="cpu", weights_only=True)
@@ -288,8 +315,11 @@ def main() -> None:
                     return row[:i]
             return row
 
-        def text(row: list[int]) -> str:
-            return tok.decode(row, skip_special_tokens=True).strip()
+        def text(row: list[int], *, opens_think: bool = False) -> str:
+            s = tok.decode(row, skip_special_tokens=True).strip()
+            if opens_think and s and not s.startswith("<think>"):
+                return f"<think>\n{s}"
+            return s
 
         def top5(logp: torch.Tensor) -> list[list]:
             v, idx = logp.topk(5)
@@ -475,15 +505,14 @@ def main() -> None:
                 if ctx is not None:
                     register_compact_hooks(st, lens_name, ctx)
                 with torch.inference_mode():
-                    cache = DynamicCache()
                     out = model(
                         input_ids=input_ids,
                         attention_mask=attention_mask,
                         position_ids=position_ids,
-                        past_key_values=cache,
                         use_cache=True,
                         logits_to_keep=1,
                     )
+                    cache = out.past_key_values
                     first_logits = out.logits[:, -1, :].float()
                     first_logp = first_logits.log_softmax(-1).cpu()
                     next_tok = sample_next_token(first_logits, sample=sample, temp=temp, top_p=top_p)
@@ -505,7 +534,7 @@ def main() -> None:
                         ):
                             keep = [i for i, f in enumerate(finished) if not f]
                             keep_t = torch.tensor(keep, device=dev, dtype=torch.long)
-                            cache.batch_select_indices(keep_t)
+                            compact_cache(cache, keep_t)
                             attention_mask = attention_mask.index_select(0, keep_t)
                             cur_pos = cur_pos.index_select(0, keep_t)
                             next_tok = next_tok.index_select(0, keep_t)
@@ -601,12 +630,21 @@ def main() -> None:
                         max_batch_rows = min(max_batch_rows, new_bs)
             return all_rows, torch.cat(all_logps, dim=0)
 
+        model_path = Path(args.model_dir)
+        model_label = (
+            model_path.parent.parent.name.removeprefix("models--").replace("--", "/")
+            if model_path.parent.name == "snapshots"
+            else model_path.name
+        )
+        n_bundle_lenses = sum(
+            1 for k, v in J_cpu.items() if k not in ("layers", "meta", "stats", "norm_w", "mean_h") and isinstance(v, dict)
+        )
         # Initialize run.md log
         run_lines = [
             f"# Local Unseen-Concept Eval Run Log (`{args.stage}_{args.tag}`)",
             "",
             f"- **GPU:** {gpu_name} ({total_vram_gb:.1f} GB VRAM)",
-            f"- **Model:** Qwen3-4B bf16 ({model_vram_gb:.2f} GB VRAM), 4-lens fp16 bundle on CPU RAM",
+            f"- **Model:** {model_label} bf16 ({model_vram_gb:.2f} GB VRAM), {n_bundle_lenses}-lens fp16 bundle on CPU RAM",
             f"- **Items:** {len(items)} total ({len(done_items)} resumed, {len(pending)} pending)",
             f"- **Plan:** lenses={list(active_lenses)}, rule={edit_rule}, T={sample_temp}, top_p={sample_top_p}, n_samples={n_samples}, max_new={new_tokens_cfg}",
             f"- **Batching:** prompts_per_batch={args.prompts_per_batch}, max_batch_rows={max_batch_rows}, compact_every={args.compact_every}",
@@ -640,9 +678,16 @@ def main() -> None:
             modes_present = sorted({m for it in batch_items for m in plan["modes"][it["name"]]})
             for mode in modes_present:
                 mode_items = [it for it in batch_items if mode in plan["modes"][it["name"]]]
-                prompt_ids_by_item = {
-                    it["name"]: tok.encode(uc.render_prompt(it, tok, tools, think=mode == "on"), add_special_tokens=False)
+                rendered_by_item = {
+                    it["name"]: uc.render_prompt(it, tok, tools, think=mode == "on")
                     for it in mode_items
+                }
+                opens_think_by_item = {
+                    name: r.rstrip().endswith("<think>") for name, r in rendered_by_item.items()
+                }
+                prompt_ids_by_item = {
+                    name: tok.encode(r, add_special_tokens=False)
+                    for name, r in rendered_by_item.items()
                 }
 
                 # 1. Clean baseline generation (batched across batch_items)
@@ -678,16 +723,18 @@ def main() -> None:
                         fc_prompts = [clean_prompts[k] + clean_rows[k] + force_ids for k in ks]
                         fc_out, _ = generate_batched(fc_prompts, FORCE_TOKENS, sample=False, cap_batch_rows=8)
                         for k, o in zip(ks, fc_out):
-                            clean_forced[k] = text(clean_rows[k] + force_ids + o)
+                            iname_k = mode_items[k // n_samples]["name"]
+                            clean_forced[k] = text(clean_rows[k] + force_ids + o, opens_think=opens_think_by_item[iname_k])
                         total_forced_cuts += len(ks)
 
                 clean_first_by_item: dict[str, torch.Tensor] = {}
                 for ii, it in enumerate(mode_items):
                     base_k = ii * n_samples
+                    ot = opens_think_by_item[it["name"]]
                     clean_first_by_item[it["name"]] = clean_first_all[base_k]
                     rec = recs[it["name"]]
                     rec["clean"][mode] = {
-                        "reply": clean_forced.get(base_k, text(clean_rows[base_k])),
+                        "reply": clean_forced.get(base_k, text(clean_rows[base_k], opens_think=ot)),
                         "forced": base_k in clean_forced,
                         "n_tokens": len(clean_rows[base_k]),
                         "top5_first": top5(clean_first_all[base_k]),
@@ -696,7 +743,7 @@ def main() -> None:
                     if n_samples > 1:
                         rec["clean"][mode]["samples"] = [
                             {
-                                "reply": clean_forced.get(base_k + s, text(clean_rows[base_k + s])),
+                                "reply": clean_forced.get(base_k + s, text(clean_rows[base_k + s], opens_think=ot)),
                                 "forced": (base_k + s) in clean_forced,
                                 "n_tokens": len(clean_rows[base_k + s]),
                             }
@@ -782,7 +829,8 @@ def main() -> None:
                                     cap_batch_rows=8,
                                 )
                                 for k, o in zip(ks, fc_out):
-                                    sub_forced[k] = text(sub_rows[k] + force_ids + o)
+                                    iname_k = sub_idx[k][0]
+                                    sub_forced[k] = text(sub_rows[k] + force_ids + o, opens_think=opens_think_by_item[iname_k])
                                 nonlocal total_forced_cuts
                                 total_forced_cuts += len(ks)
                         for k, (iname, s, m, a) in enumerate(sub_idx):
@@ -790,7 +838,7 @@ def main() -> None:
                             kl = float((clean_first.exp() * (clean_first - sub_first_all[k])).sum())
                             lkey = f"{lens}:s{s}" if n_samples > 1 else lens
                             recs[iname]["edits"][mode][lkey][m][str(a)] = {
-                                "reply": sub_forced.get(k, text(sub_rows[k])),
+                                "reply": sub_forced.get(k, text(sub_rows[k], opens_think=opens_think_by_item[iname])),
                                 "forced": k in sub_forced,
                                 "n_tokens": len(sub_rows[k]),
                                 "kl_first": round(kl, 3),
