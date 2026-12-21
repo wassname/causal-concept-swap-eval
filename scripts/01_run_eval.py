@@ -39,11 +39,14 @@ from causal_concept_swap.editing import (  # noqa: E402
     FUSED_RANK1_RULES,
     FusedLegacyPinvContext,
     FusedRank1Context,
+    KNOWN_POSITION_MASKS,
     base_lens,
     build_part_basis,
     compute_edit_delta,
+    decode_step_gain,
     part_of,
     rule_of,
+    user_token_mask,
 )
 
 MODEL_SNAPSHOT = (
@@ -111,6 +114,7 @@ class CompactHookContext:
         self.row_meta = row_meta
         self.group_specs = group_specs
         self.dev = dev
+        self.pos_gain: torch.Tensor | float | None = None
         self.active_orig = list(range(len(row_meta)))
         self.active_groups: list[tuple[torch.Tensor, torch.Tensor, dict, int, bool, bool]] = []
         self._rebuild()
@@ -191,6 +195,12 @@ def main() -> None:
         action="store_true",
         help="Skip controls only for short text replies that give the original answer; always run tool controls.",
     )
+    ap.add_argument(
+        "--position-mask",
+        choices=KNOWN_POSITION_MASKS,
+        default=None,
+        help="Token-position mask: all (default), user_only (prefill user tokens only), or user_ramp32 (user + 32-tok decode ramp).",
+    )
     args = ap.parse_args()
 
     t_start = time.perf_counter()
@@ -210,6 +220,10 @@ def main() -> None:
     if args.n_samples is not None:
         plan["n_samples"] = int(args.n_samples)
     lazy_controls = bool(args.lazy_controls or plan.get("lazy_controls", False))
+    position_mask = args.position_mask if args.position_mask is not None else plan.get("position_mask", "all")
+    if position_mask not in KNOWN_POSITION_MASKS:
+        raise ValueError(f"Unknown position_mask: {position_mask!r}")
+    plan["position_mask"] = position_mask
 
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     out_path = OUT_DIR / f"{args.stage}_{args.tag}.json"
@@ -402,7 +416,7 @@ def main() -> None:
                 return
 
             def apply_edit(x: torch.Tensor, l: int, key: str) -> torch.Tensor:
-                if not ctx.active_groups:
+                if not ctx.active_groups or (isinstance(ctx.pos_gain, (int, float)) and ctx.pos_gain == 0.0):
                     return x
                 x = x.clone()
                 mh_l = mh[l] if (mh is not None and key == "resid") else None
@@ -420,6 +434,9 @@ def main() -> None:
                         norm_cap=edit_norm_cap,
                         mean_h=mh_l,
                     )
+                    if ctx.pos_gain is not None:
+                        pg = ctx.pos_gain.index_select(0, idx_t) if isinstance(ctx.pos_gain, torch.Tensor) else ctx.pos_gain
+                        delta = delta * pg
                     x.index_copy_(0, idx_t, sub + delta.to(x.dtype))
                 return x
 
@@ -449,6 +466,8 @@ def main() -> None:
             lens_name: str | None = None,
             row_meta: list[tuple[object, float]] | None = None,
             group_specs: dict[object, tuple[dict, int, bool, bool]] | None = None,
+            prefill_masks: list[list[float]] | None = None,
+            decode_step_offset: int = 0,
             sample: bool = False,
             temp: float | None = None,
             top_p: float | None = None,
@@ -503,6 +522,9 @@ def main() -> None:
 
             with ExitStack() as st:
                 if ctx is not None:
+                    if prefill_masks is not None:
+                        pm_pad = [[0.0] * (Lmax - len(m)) + m for m in prefill_masks]
+                        ctx.pos_gain = torch.tensor(pm_pad, device=dev, dtype=torch.float32).unsqueeze(-1)
                     register_compact_hooks(st, lens_name, ctx)
                 with torch.inference_mode():
                     out = model(
@@ -516,6 +538,9 @@ def main() -> None:
                     first_logits = out.logits[:, -1, :].float()
                     first_logp = first_logits.log_softmax(-1).cpu()
                     next_tok = sample_next_token(first_logits, sample=sample, temp=temp, top_p=top_p)
+                    if ctx is not None and position_mask == "user_only":
+                        st.close()
+                        ctx = None
 
                     active_orig = list(range(B))
                     nt_list = next_tok.tolist()
@@ -552,6 +577,8 @@ def main() -> None:
                             dim=1,
                         )
                         cur_pos = cur_pos + 1
+                        if ctx is not None and position_mask != "all":
+                            ctx.pos_gain = decode_step_gain(position_mask, decode_step_offset + step)
                         out = model(
                             input_ids=next_tok.unsqueeze(1),
                             attention_mask=attention_mask,
@@ -580,6 +607,8 @@ def main() -> None:
             lens_name: str | None = None,
             row_meta: list[tuple[object, float]] | None = None,
             group_specs: dict[object, tuple[dict, int, bool, bool]] | None = None,
+            prefill_masks: list[list[float]] | None = None,
+            decode_step_offset: int = 0,
             sample: bool = False,
             temp: float | None = None,
             top_p: float | None = None,
@@ -597,6 +626,7 @@ def main() -> None:
                 end = min(n_total, offset + local_bs)
                 sub_prompts = prompt_id_lists[offset:end]
                 sub_meta = row_meta[offset:end] if row_meta is not None else None
+                sub_masks = prefill_masks[offset:end] if prefill_masks is not None else None
                 sub_seed = (seed + chunk_idx) if seed is not None else None
                 try:
                     rows, logp = generate_one_chunk(
@@ -605,6 +635,8 @@ def main() -> None:
                         lens_name=lens_name,
                         row_meta=sub_meta,
                         group_specs=group_specs,
+                        prefill_masks=sub_masks,
+                        decode_step_offset=decode_step_offset,
                         sample=sample,
                         temp=temp,
                         top_p=top_p,
@@ -646,7 +678,7 @@ def main() -> None:
             f"- **GPU:** {gpu_name} ({total_vram_gb:.1f} GB VRAM)",
             f"- **Model:** {model_label} bf16 ({model_vram_gb:.2f} GB VRAM), {n_bundle_lenses}-lens fp16 bundle on CPU RAM",
             f"- **Items:** {len(items)} total ({len(done_items)} resumed, {len(pending)} pending)",
-            f"- **Plan:** lenses={list(active_lenses)}, rule={edit_rule}, T={sample_temp}, top_p={sample_top_p}, n_samples={n_samples}, max_new={new_tokens_cfg}",
+            f"- **Plan:** lenses={list(active_lenses)}, rule={edit_rule}, position_mask={position_mask}, T={sample_temp}, top_p={sample_top_p}, n_samples={n_samples}, max_new={new_tokens_cfg}",
             f"- **Batching:** prompts_per_batch={args.prompts_per_batch}, max_batch_rows={max_batch_rows}, compact_every={args.compact_every}",
             "",
             "| Batch | Items | Elapsed (s) | Tok/s | Peak VRAM (GB) | OOMs | Forced | GPU Snapshot |",
@@ -689,6 +721,12 @@ def main() -> None:
                     name: tok.encode(r, add_special_tokens=False)
                     for name, r in rendered_by_item.items()
                 }
+                user_mask_by_item: dict[str, list[float]] = {}
+                if position_mask != "all":
+                    for it in mode_items:
+                        m_vec = user_token_mask(rendered_by_item[it["name"]], it["user"], tok)
+                        assert len(m_vec) == len(prompt_ids_by_item[it["name"]]), it["name"]
+                        user_mask_by_item[it["name"]] = m_vec
 
                 # 1. Clean baseline generation (batched across batch_items)
                 clean_prompts = []
@@ -799,12 +837,18 @@ def main() -> None:
                             if do_sample
                             else None
                         )
+                        sub_masks = (
+                            [user_mask_by_item[iname] for iname, _s, _m, _a in sub_idx]
+                            if position_mask != "all"
+                            else None
+                        )
                         sub_rows, sub_first_all = generate_batched(
                             sub_prompts,
                             new_tokens_cfg[mode],
                             lens_name=lens,
                             row_meta=sub_meta,
                             group_specs=group_specs,
+                            prefill_masks=sub_masks,
                             sample=do_sample,
                             temp=sample_temp,
                             top_p=sample_top_p,
@@ -819,12 +863,27 @@ def main() -> None:
                             if ks:
                                 fc_prompts = [sub_prompts[k] + sub_rows[k] + force_ids for k in ks]
                                 fc_meta = [sub_meta[k] for k in ks]
+                                fc_masks = None
+                                if position_mask == "user_only":
+                                    fc_masks = [
+                                        user_mask_by_item[sub_idx[k][0]] + [0.0] * (len(sub_rows[k]) + len(force_ids))
+                                        for k in ks
+                                    ]
+                                elif position_mask == "user_ramp32":
+                                    fc_masks = [
+                                        user_mask_by_item[sub_idx[k][0]]
+                                        + [decode_step_gain("user_ramp32", i + 1) for i in range(len(sub_rows[k]))]
+                                        + [1.0] * len(force_ids)
+                                        for k in ks
+                                    ]
                                 fc_out, _ = generate_batched(
                                     fc_prompts,
                                     FORCE_TOKENS,
                                     lens_name=lens,
                                     row_meta=fc_meta,
                                     group_specs=group_specs,
+                                    prefill_masks=fc_masks,
+                                    decode_step_offset=(32 if position_mask == "user_ramp32" else 0),
                                     sample=False,
                                     cap_batch_rows=8,
                                 )

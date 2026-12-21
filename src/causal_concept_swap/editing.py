@@ -13,6 +13,32 @@ KNOWN_EDIT_RULES = (
     "microlens_swap",
 )
 
+KNOWN_POSITION_MASKS = ("all", "user_only", "user_ramp32")
+
+
+def decode_step_gain(position_mask: str, step: int) -> float:
+    """Return scalar edit gain for decode step >= 1 under a position mask."""
+    if position_mask == "all":
+        return 1.0
+    if position_mask == "user_only":
+        return 0.0
+    if position_mask == "user_ramp32":
+        return min(1.0, max(0.0, float(step)) / 32.0)
+    raise ValueError(f"Unknown position_mask: {position_mask!r}")
+
+
+def user_token_mask(rendered: str, user_text: str, tok) -> list[float]:
+    """Return per-token 1.0/0.0 mask selecting only `user_text` inside a rendered chat prompt."""
+    start = rendered.rfind(user_text)
+    if start < 0:
+        raise ValueError("user_text not found in rendered prompt")
+    end = start + len(user_text)
+    enc = tok(rendered, add_special_tokens=False, return_offsets_mapping=True)
+    mask = [1.0 if (e > start and s < end) else 0.0 for s, e in enc["offset_mapping"]]
+    if not any(mask):
+        raise ValueError("user_token_mask matched zero tokens")
+    return mask
+
 
 def strip_rule_suffix(name: str) -> tuple[str, str | None]:
     for r in KNOWN_EDIT_RULES:
@@ -178,6 +204,7 @@ class FusedLegacyPinvContext:
         self.layers = layers
         self.keys = keys
         self.mean_h = mean_h
+        self.pos_gain: torch.Tensor | float | None = None
         self.A: dict[int, dict[str, torch.Tensor]] = {}
         self.B_T: dict[int, dict[str, torch.Tensor]] = {}
 
@@ -211,11 +238,15 @@ class FusedLegacyPinvContext:
                 self.B_T[l][key] = B_all.transpose(1, 2).contiguous()
 
     def apply(self, x: torch.Tensor, layer: int, key: str) -> torch.Tensor:
+        if isinstance(self.pos_gain, (int, float)) and self.pos_gain == 0.0:
+            return x
         xf = x.float()
         if self.mean_h is not None and key == "resid":
             xf = xf - self.mean_h[layer].float()
         h = torch.bmm(xf, self.A[layer][key])
         delta = torch.bmm(h, self.B_T[layer][key])
+        if self.pos_gain is not None:
+            delta = delta * self.pos_gain
         return x + delta.to(x.dtype)
 
     def compact(self, keep_t: torch.Tensor) -> None:
@@ -248,6 +279,7 @@ class FusedRank1Context:
         self.keys = keys
         self.rule = rule
         self.mean_h = mean_h
+        self.pos_gain: torch.Tensor | float | None = None
         self.A: dict[int, dict[str, torch.Tensor]] = {}
         self.B_rem: dict[int, dict[str, torch.Tensor]] = {}
         self.B_add: dict[int, dict[str, torch.Tensor]] = {}
@@ -280,6 +312,8 @@ class FusedRank1Context:
                 self.B_sum[l][key] = (B_rem_all + B_add_all).contiguous()
 
     def apply(self, x: torch.Tensor, layer: int, key: str) -> torch.Tensor:
+        if isinstance(self.pos_gain, (int, float)) and self.pos_gain == 0.0:
+            return x
         xf = x.float()
         if self.mean_h is not None and key == "resid":
             xf = xf - self.mean_h[layer].float()
@@ -290,6 +324,8 @@ class FusedRank1Context:
             delta = torch.bmm(proj.clamp_min(0.0), self.B_sum[layer][key])
         else:  # microlens_swap
             delta = torch.bmm(proj, self.B_rem[layer][key]) + torch.bmm(proj.abs(), self.B_add[layer][key])
+        if self.pos_gain is not None:
+            delta = delta * self.pos_gain
         return x + delta.to(x.dtype)
 
     def compact(self, keep_t: torch.Tensor) -> None:

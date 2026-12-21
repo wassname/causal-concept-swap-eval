@@ -170,3 +170,49 @@ def test_compact_cache_handles_standard_and_hybrid_linear_attention_layers():
     assert torch.equal(lin_list.conv_states[0], torch.tensor([[0, 1], [4, 5]]))
     assert lin_list.conv_states[1] is None
     assert torch.equal(lin_list.recurrent_states[0], torch.tensor([[0, 1, 2], [6, 7, 8]]))
+
+
+def test_position_mask_helpers_and_fused_pos_gain():
+    assert editing.decode_step_gain("all", 1) == 1.0
+    assert editing.decode_step_gain("user_only", 1) == 0.0
+    assert editing.decode_step_gain("user_ramp32", 0) == 0.0
+    assert editing.decode_step_gain("user_ramp32", 16) == 0.5
+    assert editing.decode_step_gain("user_ramp32", 32) == 1.0
+    assert editing.decode_step_gain("user_ramp32", 64) == 1.0
+
+    class MockTok:
+        def __call__(self, text, *, add_special_tokens=False, return_offsets_mapping=True):
+            assert not add_special_tokens and return_offsets_mapping
+            # Split into fixed spans: header | user | footer
+            u_start = text.index("Hello")
+            u_end = u_start + len("Hello world")
+            spans = [(0, u_start), (u_start, u_start + 5), (u_start + 5, u_end), (u_end, len(text))]
+            return {"input_ids": [1, 2, 3, 4], "offset_mapping": spans}
+
+    rendered = "<|im_start|>user\nHello world<|im_end|>\n<|im_start|>assistant\n<think>\n"
+    assert editing.user_token_mask(rendered, "Hello world", MockTok()) == [0.0, 1.0, 1.0, 0.0]
+
+    g = torch.Generator().manual_seed(99)
+    d = 32
+    pb = editing.build_part_basis(torch.randn(d, 3, generator=g), ns=2)
+    group_specs = {("a", "edit"): ({14: {"resid": pb}}, 2, True, True)}
+    row_meta = [(("a", "edit"), 1.5), (("a", "edit"), 1.0)]
+    x = torch.randn(2, 4, d, generator=g)
+    mask = torch.tensor([[[0.0], [1.0], [1.0], [0.0]], [[1.0], [0.0], [0.5], [0.0]]])
+
+    for ctx in (
+        editing.FusedLegacyPinvContext(row_meta, group_specs, [14], ("resid",), torch.device("cpu")),
+        editing.FusedRank1Context(row_meta, group_specs, [14], ("resid",), torch.device("cpu"), rule="pos_sign_guarded"),
+    ):
+        full = ctx.apply(x, 14, "resid")
+        delta = full - x
+
+        ctx.pos_gain = mask
+        masked = ctx.apply(x, 14, "resid")
+        assert torch.allclose(masked, x + delta * mask, atol=1e-5)
+
+        ctx.pos_gain = 0.0
+        assert torch.equal(ctx.apply(x, 14, "resid"), x)
+
+        ctx.pos_gain = 0.25
+        assert torch.allclose(ctx.apply(x, 14, "resid"), x + 0.25 * delta, atol=1e-5)
