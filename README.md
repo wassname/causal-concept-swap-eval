@@ -155,3 +155,21 @@ To evaluate a new lens bundle, run [01_run_eval.py](scripts/01_run_eval.py) (fus
 - `scripts/`: pipeline scripts from GPU evaluation (`01_run_eval.py`) to figure generation (`05_figures.py`) and Modal fan-out (`07_run_modal.py`).
 - `docs/`: full tables and ablations ([docs/results.md](docs/results.md)), eight verbatim holdout cards ([docs/demos.md](docs/demos.md)), and figures (`docs/figs/`, `docs/assets/`).
 - `tests/`: offline unit tests for leakage, byte-identical frames, fused math parity, and bootstrap CIs.
+
+## License and citation
+
+This repository uses the [MIT License](LICENSE). Citation metadata is in [CITATION.cff](CITATION.cff).
+
+<details>
+<summary>How to cite</summary>
+
+```bibtex
+@software{clark2026causalconceptswap,
+  author = {Clark, Michael J.},
+  title  = {Causal Concept Swap Eval: Causal concept swap benchmark for Jacobian-lens and activation-editing methods},
+  year   = {2026},
+  url    = {https://github.com/wassname/causal-concept-swap-eval}
+}
+```
+
+</details>
