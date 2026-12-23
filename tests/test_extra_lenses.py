@@ -296,3 +296,88 @@ def test_v_proj_kv_value_hook_prefix_mask_and_fused_parity(tmp_path):
     v_fused = fused_out.past_key_values.layers[1].values
     assert torch.allclose(v_fused[:, :, 0, :], v_base[:, :, 0, :], atol=1e-6)
     assert not torch.allclose(v_fused[:, :, 1:3, :], v_base[:, :, 1:3, :], atol=1e-5)
+
+
+def test_kv_proj_and_q_proj_hooks_and_meta_layers(tmp_path):
+    from contextlib import ExitStack
+
+    from transformers import Qwen3Config, Qwen3ForCausalLM
+
+    from causal_concept_swap.rollout import (
+        CompactHookContext,
+        LensBundle,
+        RolloutRunner,
+    )
+
+    torch.manual_seed(1)
+    cfg = Qwen3Config(
+        vocab_size=32, hidden_size=16, intermediate_size=24, head_dim=8,
+        num_hidden_layers=2, num_attention_heads=2, num_key_value_heads=1,
+    )
+    model = Qwen3ForCausalLM(cfg).eval()
+    q_w = model.model.layers[1].self_attn.q_proj.out_features
+    k_w = model.model.layers[1].self_attn.k_proj.out_features
+    v_w = model.model.layers[1].self_attn.v_proj.out_features
+    bundle_path = tmp_path / "qkv_bundle.pt"
+    torch.save(
+        {
+            "meta": {
+                "mkv_lens": {"space": "kv_proj", "layers": [1]},
+                "mq_lens": {"space": "q_proj", "layers": [1]},
+            },
+            "mkv_lens": {1: torch.randn(cfg.hidden_size, k_w + v_w)},
+            "mq_lens": {1: torch.randn(cfg.hidden_size, q_w)},
+        },
+        bundle_path,
+    )
+
+    class TinyTok:
+        def convert_tokens_to_ids(self, _s):
+            return 0
+
+        def encode(self, _s, add_special_tokens=False):
+            return [1]
+
+    bundle = LensBundle(model, torch.device("cpu"), bundle_path)
+    assert bundle.space_of("mkv_lens") == "kv_proj"
+    assert bundle.space_of("mq_lens") == "q_proj"
+    assert bundle.layers_for("mkv_lens__pos_sign_guarded", None) == [1]
+
+    plan = {"edit_rule": "pos_sign_guarded", "n_samples": 1}
+    runner = RolloutRunner(
+        model, TinyTok(), bundle, plan, dev=torch.device("cpu"),
+        max_batch_rows=4, compact_every=4, position_mask="user_only",
+    )
+    ids = torch.tensor([[5, 6, 7, 8]])
+    mask = torch.tensor([[[0.0], [1.0], [1.0], [0.0]]])
+
+    with torch.inference_mode():
+        base_out = model(input_ids=ids, use_cache=True)
+        for lname in ("mkv_lens__pos_sign_guarded", "mq_lens__pos_sign_guarded"):
+            basis = bundle.build_basis_gpu(lname, [2, 3], 4, raw_layers=None, model_layers=model.model.layers)
+            group_specs = {("p", "edit"): (basis, 2, True, True)}
+            row_meta = [(("p", "edit"), 1.5)]
+            fused_ctx = runner._build_hook_ctx(lname, row_meta, group_specs)
+            fused_ctx.pos_gain = mask
+            with ExitStack() as st:
+                runner.register_hooks(st, lname, fused_ctx)
+                fused_out = model(input_ids=ids, use_cache=True)
+            ref_ctx = CompactHookContext(row_meta, group_specs, torch.device("cpu"))
+            ref_ctx.pos_gain = mask
+            with ExitStack() as st:
+                runner.register_hooks(st, lname, ref_ctx)
+                ref_out = model(input_ids=ids, use_cache=True)
+            assert torch.allclose(fused_out.logits, ref_out.logits, atol=1e-5)
+            if lname.startswith("mkv_lens"):
+                assert not torch.allclose(fused_out.logits[:, -1], base_out.logits[:, -1], atol=1e-5)
+                k_base, v_base = base_out.past_key_values.layers[1].keys, base_out.past_key_values.layers[1].values
+                k_fused, v_fused = fused_out.past_key_values.layers[1].keys, fused_out.past_key_values.layers[1].values
+                assert torch.allclose(k_fused[:, :, 0, :], k_base[:, :, 0, :], atol=1e-6)
+                assert torch.allclose(v_fused[:, :, 0, :], v_base[:, :, 0, :], atol=1e-6)
+                assert not torch.allclose(k_fused[:, :, 1:3, :], k_base[:, :, 1:3, :], atol=1e-5)
+                assert not torch.allclose(v_fused[:, :, 1:3, :], v_base[:, :, 1:3, :], atol=1e-5)
+            else:
+                # q_proj at the final layer only affects masked positions 1..2, not unmasked 0 or 3
+                assert torch.allclose(fused_out.logits[:, 0], base_out.logits[:, 0], atol=1e-6)
+                assert torch.allclose(fused_out.logits[:, -1], base_out.logits[:, -1], atol=1e-6)
+                assert not torch.allclose(fused_out.logits[:, 1:3], base_out.logits[:, 1:3], atol=1e-5)

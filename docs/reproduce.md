@@ -113,7 +113,7 @@ uv run python scripts/lenses/fit/omega_jlens.py         # frequency variants, no
 
 ### Hook spaces and position masks
 
-`LensBundle` (`src/causal_concept_swap/rollout.py`) reads `meta[lens]["space"]` to attach hooks at the exact site where a method operates: `"resid"` (post-block residual stream, `[d_model, d_model]`), `"wide"` (pre-projection `mlp.down_proj` + `self_attn.o_proj`), `"v_proj"` (post-`self_attn.v_proj` KV-cache values, `[d_model, n_kv_heads * head_dim]`), or `"k_proj"` (post-`self_attn.k_proj`). Combine any hook space with `--position-mask {all,user_only,user_ramp32}` (for example, `space="v_proj"` with `--position-mask user_only` evaluates prefix-only KV-value edits cleanly).
+`LensBundle` (`src/causal_concept_swap/rollout.py`) reads `meta[lens]["space"]` to attach hooks at the exact site where a method operates: `"resid"` (post-block residual stream, `[d_model, d_model]`), `"wide"` (pre-projection `mlp.down_proj` + `self_attn.o_proj`), `"v_proj"` (post-`self_attn.v_proj` KV-cache values, `[d_model, n_kv_heads * head_dim]`), `"k_proj"` (post-`self_attn.k_proj`), `"q_proj"` (post-`self_attn.q_proj`), or `"kv_proj"` (joint `[k_proj, v_proj]` along width). Optionally set `meta[lens]["layers"]` (for example `[14..35]`) to override the default `L14..28` layer range per lens. Combine any hook space with `--position-mask {all,user_only,user_ramp32}` (for example, `space="kv_proj"` with `--position-mask user_only` evaluates prefix-only KV edits cleanly).
 
 ## Reference configurations
 

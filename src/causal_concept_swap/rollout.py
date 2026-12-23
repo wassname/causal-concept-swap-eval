@@ -197,17 +197,21 @@ class LensBundle:
 
     def layers_for(self, name: str, raw_layers) -> list[int]:
         if raw_layers is None:
+            if self is not None:
+                meta_layers = self.lens_meta.get(base_lens(name), {}).get("layers")
+                if meta_layers is not None:
+                    return list(meta_layers)
             return list(LAYERS)
         if isinstance(raw_layers, dict):
             return list(raw_layers.get(name, raw_layers.get(base_lens(name), LAYERS)))
         return list(raw_layers)
 
     def space_of(self, bname: str) -> str:
-        """Return hook space: 'resid', 'v_proj', 'k_proj', or 'wide' (pre-proj mlp+attn)."""
+        """Return hook space: 'resid', 'q_proj', 'k_proj', 'v_proj', 'kv_proj', or 'wide' (pre-proj mlp+attn)."""
         meta = self.lens_meta.get(bname, {})
         if "space" in meta:
             space = meta["space"]
-            if space not in ("resid", "wide", "v_proj", "k_proj"):
+            if space not in ("resid", "wide", "q_proj", "k_proj", "v_proj", "kv_proj"):
                 raise ValueError(f"Unsupported lens space {space!r} for {bname!r}")
             return space
         if bname in RESID_LENSES:
@@ -253,9 +257,15 @@ class LensBundle:
             V = (U @ J_l).T  # [width, K]
             if meta.get("normalize_cols", False):
                 V = V / V.norm(dim=0, keepdim=True).clamp_min(1e-12)
-            if space in ("resid", "v_proj", "k_proj"):
+            if space in ("resid", "q_proj", "k_proj", "v_proj"):
                 pb = build_part_basis(V, ns)
                 out[layer] = {space: {k: v.to(self.dev) for k, v in pb.items()}}
+            elif space == "kv_proj":
+                kw = model_layers[layer].self_attn.k_proj.out_features
+                out[layer] = {
+                    "k_proj": {k: v.to(self.dev) for k, v in build_part_basis(V[:kw], ns).items()},
+                    "v_proj": {k: v.to(self.dev) for k, v in build_part_basis(V[kw:], ns).items()},
+                }
             else:
                 mw = model_layers[layer].mlp.down_proj.in_features
                 layer_bases = {}
@@ -379,11 +389,17 @@ class RolloutRunner:
                     h = edit_fn(out[0] if isinstance(out, tuple) else out, layer, "resid")
                     return (h, *out[1:]) if isinstance(out, tuple) else h
                 st.callback(blk.register_forward_hook(f_post).remove)
-            elif space in ("v_proj", "k_proj"):
+            elif space in ("q_proj", "k_proj", "v_proj"):
                 proj_mod = getattr(blk.self_attn, space)
                 def f_kv(m, a, out, layer=layer, key=space):
                     return edit_fn(out, layer, key)
                 st.callback(proj_mod.register_forward_hook(f_kv).remove)
+            elif space == "kv_proj":
+                for key in ("k_proj", "v_proj"):
+                    proj_mod = getattr(blk.self_attn, key)
+                    def f_kv_pair(m, a, out, layer=layer, key=key):
+                        return edit_fn(out, layer, key)
+                    st.callback(proj_mod.register_forward_hook(f_kv_pair).remove)
             else:
                 for key, mod in (("mlp", blk.mlp.down_proj), ("attn", blk.self_attn.o_proj)):
                     if part not in (None, key):
@@ -398,9 +414,12 @@ class RolloutRunner:
             bname = base_lens(lens_name)
             part = part_of(lens_name)
             space = self.bundle.space_of(bname)
-            hkeys = (space,) if space in ("resid", "v_proj", "k_proj") else tuple(
-                k for k in ("mlp", "attn") if part in (None, k)
-            )
+            if space in ("resid", "q_proj", "k_proj", "v_proj"):
+                hkeys = (space,)
+            elif space == "kv_proj":
+                hkeys = ("k_proj", "v_proj")
+            else:
+                hkeys = tuple(k for k in ("mlp", "attn") if part in (None, k))
             layers = self.bundle.layers_for(lens_name, self.raw_layers)
             if lens_rule == "legacy_pinv":
                 return FusedLegacyPinvContext(
