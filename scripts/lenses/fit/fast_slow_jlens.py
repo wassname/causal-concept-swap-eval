@@ -18,12 +18,17 @@ from __future__ import annotations
 import argparse
 import gc
 import json
+import sys
 import time
 from contextlib import ExitStack
 from pathlib import Path
 
 import torch
 from transformers import AutoModelForCausalLM, AutoTokenizer
+
+_LENSES_DIR = str(Path(__file__).resolve().parents[1])
+if _LENSES_DIR not in sys.path:
+    sys.path.insert(0, _LENSES_DIR)
 
 MODEL_SNAPSHOT = (
     Path.home()

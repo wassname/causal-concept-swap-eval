@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Render the two-panel hero figure (9-method overall + 8-category spider), 19-lens dev Pareto, and social preview."""
 
 from __future__ import annotations
@@ -11,8 +10,8 @@ from pathlib import Path
 import matplotlib
 
 matplotlib.use("Agg")
-import matplotlib.gridspec as gridspec
 import matplotlib.pyplot as plt
+from matplotlib import gridspec
 from PIL import Image
 
 # One canonical method per paper/family on the frozen 320-prompt holdout (alpha = 1.4142).
@@ -158,7 +157,7 @@ def render_hero(summary: dict, out_png: Path, out_svg: Path) -> None:
         axp.text(
             tick_ang, r_val, f"{r_val}%",
             fontsize=7.5, color="#64748B", ha="center", va="center",
-            bbox=dict(boxstyle="square,pad=0.06", fc="white", ec="none", alpha=0.88),
+            bbox={"boxstyle": "square,pad=0.06", "fc": "white", "ec": "none", "alpha": 0.88},
             zorder=15,
         )
 
@@ -272,8 +271,8 @@ def render_social_preview(summary: dict, out_png: Path) -> None:
     ax.text(640, 198, "(prompt unchanged)", fontsize=14, color="#475569", style="italic", va="center", ha="center")
 
     # Connecting arrows
-    ax.annotate("", xy=(496, 297), xytext=(460, 297), arrowprops=dict(arrowstyle="-|>,head_length=0.7,head_width=0.45", lw=3.2, color="#64748B"))
-    ax.annotate("", xy=(820, 297), xytext=(784, 297), arrowprops=dict(arrowstyle="-|>,head_length=0.7,head_width=0.45", lw=3.4, color="#0072B2"))
+    ax.annotate("", xy=(496, 297), xytext=(460, 297), arrowprops={"arrowstyle": "-|>,head_length=0.7,head_width=0.45", "lw": 3.2, "color": "#64748B"})
+    ax.annotate("", xy=(820, 297), xytext=(784, 297), arrowprops={"arrowstyle": "-|>,head_length=0.7,head_width=0.45", "lw": 3.4, "color": "#0072B2"})
 
     # Right card: Swapped decision
     right_box = FancyBboxPatch(
@@ -381,13 +380,13 @@ def render_dev_pareto(summary: dict, out_png: Path, out_svg: Path) -> None:
             "",
             xy=(100 * d["damage"], 100 * d["pass"]),
             xytext=(100 * s["damage"], 100 * s["pass"]),
-            arrowprops=dict(arrowstyle="-|>,head_length=0.45,head_width=0.25", color="#94A3B8", lw=1.1, ls=":", shrinkA=5, shrinkB=6),
+            arrowprops={"arrowstyle": "-|>,head_length=0.45,head_width=0.25", "color": "#94A3B8", "lw": 1.1, "ls": ":", "shrinkA": 5, "shrinkB": 6},
             zorder=3,
         )
     ax.text(
         11.2, 39.2, "+pos-sg", fontsize=7.5, color="#64748B", style="italic",
         rotation=26, ha="center", va="center",
-        bbox=dict(boxstyle="square,pad=0.05", fc="#F8FAFC", ec="none", alpha=0.9),
+        bbox={"boxstyle": "square,pad=0.05", "fc": "#F8FAFC", "ec": "none", "alpha": 0.9},
         zorder=4,
     )
 
@@ -402,7 +401,7 @@ def render_dev_pareto(summary: dict, out_png: Path, out_svg: Path) -> None:
         if show and lbl:
             tcol = "#0F172A" if wt == "bold" else "#334155"
             need_leader = abs(dy) >= 16 and lens != "centered_jpp"
-            ap = dict(arrowstyle="-", color="#94A3B8", lw=0.85, shrinkA=2, shrinkB=4) if need_leader else None
+            ap = {"arrowstyle": "-", "color": "#94A3B8", "lw": 0.85, "shrinkA": 2, "shrinkB": 4} if need_leader else None
             bg = "#F8FAFC" if x < 20.0 else "white"
             ax.annotate(
                 lbl,
@@ -415,7 +414,7 @@ def render_dev_pareto(summary: dict, out_png: Path, out_svg: Path) -> None:
                 ha=ha,
                 va="center",
                 arrowprops=ap,
-                bbox=dict(boxstyle="square,pad=0.04", fc=bg, ec="none", alpha=0.88),
+                bbox={"boxstyle": "square,pad=0.04", "fc": bg, "ec": "none", "alpha": 0.88},
                 zorder=8 if wt == "bold" else 7,
             )
 
@@ -430,7 +429,7 @@ def render_dev_pareto(summary: dict, out_png: Path, out_svg: Path) -> None:
         style="italic",
         ha="right",
         va="center",
-        bbox=dict(boxstyle="round,pad=0.2", fc="#F8FAFC", ec="#CBD5E1", lw=0.7),
+        bbox={"boxstyle": "round,pad=0.2", "fc": "#F8FAFC", "ec": "#CBD5E1", "lw": 0.7},
         zorder=7,
     )
 
@@ -604,7 +603,7 @@ def render_domain_examples(out_png: Path, out_svg: Path) -> None:
         ax.text(
             x0 + 16, clue_y, clue,
             fontsize=8.7, family="monospace", color="#1E3A5F", ha="left", va="center",
-            bbox=dict(boxstyle="round,pad=0.28,rounding_size=0.25", fc="#E8F0FA", ec="#7A9CC6", lw=0.9),
+            bbox={"boxstyle": "round,pad=0.28,rounding_size=0.25", "fc": "#E8F0FA", "ec": "#7A9CC6", "lw": 0.9},
             zorder=5,
         )
 
@@ -619,7 +618,7 @@ def render_domain_examples(out_png: Path, out_svg: Path) -> None:
         ax.text(
             bx + bw * 0.56, by + bh + 4, "J-space",
             fontsize=7.6, color="#5A697B", ha="center", va="bottom",
-            bbox=dict(boxstyle="square,pad=0.06", fc="white", ec="none"), zorder=5,
+            bbox={"boxstyle": "square,pad=0.06", "fc": "white", "ec": "none"}, zorder=5,
         )
 
         # Curved dotted connector from clue pill to top-left of J-space bubble (clear of "J-space" label)
@@ -666,11 +665,11 @@ def render_domain_examples(out_png: Path, out_svg: Path) -> None:
         ax.text(
             sx + sw / 2, sy + sh + 4, "Answer",
             fontsize=7.6, color="#6B7280", ha="center", va="bottom",
-            bbox=dict(boxstyle="square,pad=0.06", fc="white", ec="none"), zorder=5,
+            bbox={"boxstyle": "square,pad=0.06", "fc": "white", "ec": "none"}, zorder=5,
         )
         ax.annotate(
             "", xy=(sx - 3, sy + sh / 2), xytext=(bx + bw + 3, sy + sh / 2),
-            arrowprops=dict(arrowstyle="-|>,head_length=0.45,head_width=0.28", color="#94A3B8", lw=1.3),
+            arrowprops={"arrowstyle": "-|>,head_length=0.45,head_width=0.28", "color": "#94A3B8", "lw": 1.3},
             zorder=4,
         )
         y_old = sy + sh * 0.68

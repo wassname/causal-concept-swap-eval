@@ -216,3 +216,13 @@ def test_position_mask_helpers_and_fused_pos_gain():
 
         ctx.pos_gain = 0.25
         assert torch.allclose(ctx.apply(x, 14, "resid"), x + 0.25 * delta, atol=1e-5)
+
+
+def test_rollout_model_label_and_layer_override():
+    from causal_concept_swap.rollout import LAYERS, LensBundle, resolve_model_label
+
+    assert resolve_model_label("/hf/hub/models--Qwen--Qwen3.5-4B/snapshots/abc123") == "Qwen/Qwen3.5-4B"
+    assert resolve_model_label("/tmp/custom-model") == "custom-model"
+    assert LensBundle.layers_for(None, "self_lens", [16]) == [16]
+    assert LensBundle.layers_for(None, "gain_uc_jpp__pos_sign_guarded", {"gain_uc_jpp": [15, 20]}) == [15, 20]
+    assert LensBundle.layers_for(None, "jpp", None) == LAYERS

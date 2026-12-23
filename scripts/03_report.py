@@ -20,9 +20,20 @@ import argparse
 import json
 from pathlib import Path
 
-from causal_concept_swap.artifacts import check_curve_item, checked_manifest, command_reviews, label_digest, review_key
+from causal_concept_swap.artifacts import (
+    check_curve_item,
+    checked_manifest,
+    command_reviews,
+    label_digest,
+    review_key,
+)
 from causal_concept_swap.coherence import checked_rating
-from causal_concept_swap.items import CONTROL_SOURCES, CONTROL_TARGET, control_answer_overlap, expand_pairs
+from causal_concept_swap.items import (
+    CONTROL_SOURCES,
+    CONTROL_TARGET,
+    control_answer_overlap,
+    expand_pairs,
+)
 from causal_concept_swap.metrics import (
     CONTROLS,
     clean_draws,
@@ -429,14 +440,16 @@ def main() -> None:
             "",
             "## Best observed pass rates under each damage cap",
             "",
-            "A common cap does not match damage rates. These draws select the doses and estimate their scores. "
-            "The intervals hold the selected doses fixed.",
+            (
+                "A common cap does not match damage rates. These draws select the doses and estimate their scores. "
+                "The intervals hold the selected doses fixed."
+            ),
             "",
             "| Lens | Strict pass ↑ (95% pair CI) | Damage ↓ | Cap | α |",
             "|:--|--:|--:|--:|--:|",
         ]
         for cap, choices in ((10, best_under_10), (20, best_under_20)):
-            def pass_rate(lens):
+            def pass_rate(lens, choices=choices):
                 a = choices[lens]
                 return dose_metrics[lens, a]["pass"] if a is not None else -1
 

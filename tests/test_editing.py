@@ -2,7 +2,11 @@
 
 import torch
 
-from causal_concept_swap.editing import FusedLegacyPinvContext, build_part_basis, compute_edit_delta
+from causal_concept_swap.editing import (
+    FusedLegacyPinvContext,
+    build_part_basis,
+    compute_edit_delta,
+)
 
 
 def test_fused_legacy_pinv_exact_parity_and_compaction():

@@ -96,7 +96,7 @@ git clone https://github.com/safety-research/jpp_lens.git .local/jpp_lens
 git -C .local/jpp_lens checkout --detach d7efc0de372e20589e899188c0cfe8434acc63ec
 export PYTHONPATH="$PWD/.local/jpp_lens/src${PYTHONPATH:+:$PYTHONPATH}"
 uv run python scripts/lenses/check_pooled.py
-uv run python scripts/lenses/fit_pooled.py --rows 8
+uv run python scripts/lenses/fit/pooled.py --rows 8
 ```
 
 The archived residual and pre-projection R-lenses pooled eight expert means weighted by their token counts. Because each position belongs to exactly one expert, the counts cancel the mean denominators. `fit_pooled.py` sums the same position derivatives directly, at positions 16–126 of the first 96 windows. It concatenates MLP then attention inputs. This reconstructs the estimator, not the individual routers or guaranteed identical floating-point bytes. For these lenses use `--lens-bundle .local/rebuilt/base.pt` instead of `published.pt`.
@@ -104,9 +104,9 @@ The archived residual and pre-projection R-lenses pooled eight expert means weig
 These optional fits add entries to `extra.pt` in place:
 
 ```sh
-uv run python scripts/lenses/fit_centered_stats.py       # centered_jpp, centered_resid_pooled, etc.
-uv run python scripts/lenses/fit_fast_slow_jlens.py     # j_fast and j_slow
-uv run python scripts/lenses/fit_omega_jlens.py         # frequency variants, not needed for the dev table
+uv run python scripts/lenses/fit/centered_stats.py       # centered_jpp, centered_resid_pooled, etc.
+uv run python scripts/lenses/fit/fast_slow_jlens.py     # j_fast and j_slow
+uv run python scripts/lenses/fit/omega_jlens.py         # frequency variants, not needed for the dev table
 ```
 
 `gain_uc_jpp` centres the unembedding and folds in final RMSNorm gain. `centered_jpp` also subtracts the corpus residual mean and normalises columns, but omits gain. `gain_centered_jpp` combines both. Append `__pos_sign_guarded` to use positive-only edits. The runner reads these options from the extra bundle, not the model name.

@@ -22,14 +22,9 @@ Run: OPENROUTER_API_KEY=... uv run python scripts/02_label_jev.py [stem ...]
 
 from __future__ import annotations
 
-import hashlib
 import json
 import math
-import os
 import sys
-import time
-import urllib.error
-import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -40,33 +35,11 @@ from causal_concept_swap.metrics import clean_draws
 
 D = Path("outputs")
 CACHE = D / "jev_choice_cache"
-URL = "https://openrouter.ai/api/alpha/decisions"
 MAX_REQUESTS = 200_000  # upper bound incl. cached requests; ~$0.00004 per uncached request (2026-12-06)
 
 
 def call(req: dict) -> dict:
-    body = json.dumps(req).encode()
-    # Choice order is experimental input. Never reuse the old sorted-key choice cache.
-    choice = any(q["type"] == "choice" for q in req["questions"].values())
-    cache_input = b"ordered-v1:" + body if choice else json.dumps(req, sort_keys=True).encode()
-    path = CACHE / f"{hashlib.sha256(cache_input).hexdigest()}.json"
-    if path.exists():
-        return json.loads(path.read_text())
-    for attempt in range(6):
-        try:
-            r = urllib.request.Request(URL, data=body, headers={"Authorization": "Bearer " + os.environ["OPENROUTER_API_KEY"],
-                                                                 "Content-Type": "application/json"})
-            with urllib.request.urlopen(r, timeout=60) as f:
-                out = json.load(f)
-            break
-        except urllib.error.HTTPError as e:
-            if e.code not in (429, 500, 502, 503, 529) or attempt == 5:
-                raise
-            time.sleep(2 ** attempt)
-    tmp = path.with_suffix(f".{os.getpid()}.{id(out)}.tmp")  # identical requests run in parallel threads
-    tmp.write_text(json.dumps(out))
-    tmp.replace(path)
-    return out
+    return rubric.jev_call(req, cache_dir=CACHE)
 
 
 def unique_leader(probabilities: dict[str, float]) -> str | None:

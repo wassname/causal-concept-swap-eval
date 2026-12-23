@@ -9,7 +9,13 @@ from transformers import AutoModelForCausalLM, AutoTokenizer
 
 from causal_concept_swap.artifacts import digest
 from causal_concept_swap.cards import pairs_missing_leads
-from causal_concept_swap.items import clue_prefix, expand_pairs, manifest_errors, render_prompt, token_id_errors
+from causal_concept_swap.items import (
+    clue_prefix,
+    expand_pairs,
+    manifest_errors,
+    render_prompt,
+    token_id_errors,
+)
 
 LAYERS = (22, 26)
 MODEL = Path.home() / ".cache/huggingface/hub/models--Qwen--Qwen3-4B/snapshots/1cfa9a7208912126459214e8b04321603b3df60c"

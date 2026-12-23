@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from html import escape
 import re
+from html import escape
 
 from causal_concept_swap.items import bash_command
 
@@ -42,8 +42,8 @@ def format_answer_cell(ans: str) -> str:
             return "<br>".join(f"<code>{_code_html(part, '')}</code>" for part in (before.strip(), command, after.strip()) if part)
         return f"`{md_esc(command)}`"
     clean = ans.strip()
-    clean = re.sub(r"^\*{1,2}\s*Answer\s*:?\s*\*{0,2}\s*", "", clean, flags=re.I)
-    clean = re.sub(r"^Answer\s*:\s*", "", clean, flags=re.I)
+    clean = re.sub(r"^\*{1,2}\s*Answer\s*:?\s*\*{0,2}\s*", "", clean, flags=re.IGNORECASE)
+    clean = re.sub(r"^Answer\s*:\s*", "", clean, flags=re.IGNORECASE)
     clean = clean.strip("* .\"'").strip()
     return md_esc(clean)
 
@@ -79,7 +79,7 @@ def format_prompt_md(prompt: str, clue: str) -> str:
     """Keep clue underlines visible in prose, inline code and fenced code."""
     if "```" not in prompt:
         return _prompt_text(prompt, clue)
-    parts = re.split(r"```[a-zA-Z0-9_-]*\n?(.*?)```", prompt, flags=re.S)
+    parts = re.split(r"```[a-zA-Z0-9_-]*\n?(.*?)```", prompt, flags=re.DOTALL)
     out = []
     for i, part in enumerate(parts):
         if i % 2 == 0:
@@ -218,7 +218,7 @@ def _build_highlight_re(demo: dict) -> re.Pattern[str] | None:
         (re.escape(s) + r"(?:s|es|ed|d|ing|er|ers|ful|ly|al|en|ness|t|ce)?") if len(s) >= 4 else re.escape(s)
         for s in sorted(stems, key=len, reverse=True)
     ]
-    return re.compile(r"\b(?:" + "|".join(alts) + r")\b", re.I)
+    return re.compile(r"\b(?:" + "|".join(alts) + r")\b", re.IGNORECASE)
 
 
 def highlight_concept_words(text: str, pat: re.Pattern[str] | None) -> str:

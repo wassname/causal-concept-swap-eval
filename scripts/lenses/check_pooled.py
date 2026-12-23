@@ -2,9 +2,9 @@
 
 import torch
 from diagonal_attention import _DIAG_ATTN_NAME, attention_impl_mode
-from fit_fast_slow_jlens import compute_uniform_window_jacobian
-from fit_omega_jlens import compute_omega_window_jacobians
-from fit_pooled import capture, pooled
+from fit.fast_slow_jlens import compute_uniform_window_jacobian
+from fit.omega_jlens import compute_omega_window_jacobians
+from fit.pooled import capture, pooled
 from transformers import Qwen3Config, Qwen3ForCausalLM
 from workspace_lens.lrp import apply_lrp_rules, lrp_rule_config_for_mode
 

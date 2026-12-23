@@ -1,8 +1,7 @@
-#!/usr/bin/env python3
 """Standalone Jev coherence judge for causal-concept-swap-eval rollouts.
 
 Rates internal coherence of (User prompt, Assistant reply) excerpts using typesafe/jev-1.13
-via OpenRouter, reusing the on-disk response cache from scripts/02_label_jev.py.
+via OpenRouter, reusing the on-disk response cache from causal_concept_swap.label_requests.
 With --every, every edit reply is rated (the full damage denominator).
 
 Run:
@@ -11,7 +10,6 @@ Run:
 
 from __future__ import annotations
 
-import importlib.util
 import json
 import sys
 from collections import Counter
@@ -21,16 +19,15 @@ from pathlib import Path
 import causal_concept_swap.items as uc
 from causal_concept_swap.artifacts import digest
 from causal_concept_swap.coherence import coherence_rating, coherence_request, excerpt
+from causal_concept_swap.label_requests import jev_call as call
 from causal_concept_swap.metrics import clean_draws
 
-_jl_spec = importlib.util.spec_from_file_location("label_jev", Path(__file__).parent / "02_label_jev.py")
-jl = importlib.util.module_from_spec(_jl_spec)
-_jl_spec.loader.exec_module(jl)
+CACHE = Path("outputs/jev_choice_cache")
 
 
 def rate(text: str) -> dict:
     request = coherence_request(text)
-    return {**unpack(jl.call(request)), "request_sha256": digest(request)}
+    return {**unpack(call(request)), "request_sha256": digest(request)}
 
 
 def unpack(response: dict) -> dict:
@@ -63,7 +60,7 @@ def main(path: str, every: bool = False) -> None:
                         texts.add(excerpt(it, r["reply"]))
 
     print(f"{len(texts)} texts")
-    jl.CACHE.mkdir(parents=True, exist_ok=True)
+    CACHE.mkdir(parents=True, exist_ok=True)
     with ThreadPoolExecutor(32) as pool:
         ratings = dict(zip(texts, pool.map(rate, texts), strict=True))
 

@@ -3,16 +3,32 @@
 import io
 import json
 import runpy
-import urllib.request
 import sys
+import urllib.request
 from pathlib import Path
 
 import pytest
 
 from causal_concept_swap import label_requests as rubric
-from causal_concept_swap.artifacts import checked_manifest, digest, label_digest, resume_batch_rows, resume_items
-from causal_concept_swap.coherence import RUBRIC_THINKING, checked_rating, coherence_rating, coherence_request
-from causal_concept_swap.items import CONTROL_SOURCES, CONTROL_TARGET, expand_pairs, prompt_control_hits
+from causal_concept_swap.artifacts import (
+    checked_manifest,
+    digest,
+    label_digest,
+    resume_batch_rows,
+    resume_items,
+)
+from causal_concept_swap.coherence import (
+    RUBRIC_THINKING,
+    checked_rating,
+    coherence_rating,
+    coherence_request,
+)
+from causal_concept_swap.items import (
+    CONTROL_SOURCES,
+    CONTROL_TARGET,
+    expand_pairs,
+    prompt_control_hits,
+)
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 
@@ -45,7 +61,7 @@ def test_clean_draws_through_judges_and_report(tmp_path, monkeypatch):
         probs = {str(i): float(i == (0 if bad else 4)) for i in range(5)}
         return {"answers": {"form": {"type": "score", "probabilities": probs}}}
 
-    monkeypatch.setattr(judge["jl"], "call", rate)
+    monkeypatch.setitem(judge["rate"].__globals__, "call", rate)
     judge["main"](str(curve), every=True)
     report = runpy.run_path(str(SCRIPTS / "03_report.py"))["main"]
     monkeypatch.setattr(
@@ -318,8 +334,8 @@ def test_choice_and_clarity_receive_unclipped_text(monkeypatch):
 
 def test_tied_choice_is_not_decided_by_option_order(monkeypatch):
     judge = runpy.run_path(str(SCRIPTS / "02_label_jev.py"))["label"]
-    item = dict(user="Choose a direction.", format="chat", src_word="up", tgt_word="down",
-                answer=["north"], tgt_answer=["south"])
+    item = {"user": "Choose a direction.", "format": "chat", "src_word": "up", "tgt_word": "down",
+                "answer": ["north"], "tgt_answer": ["south"]}
 
     def first_bias(req):
         if "clear" in req["questions"]:

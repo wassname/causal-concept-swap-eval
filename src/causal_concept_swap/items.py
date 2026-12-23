@@ -173,7 +173,7 @@ def token_id_errors(items: list[dict], tokenizer, tools: list[dict], *, modes: d
 def evaluation_items(path: Path | dict, *, historical_inputs: bool = False) -> tuple[list[dict], list[dict]]:
     """Reject invalid pairs at planning and generation, including hand-written plans."""
     data = path if isinstance(path, dict) else json.loads(path.read_text())
-    if not isinstance(historical_inputs, bool):
+    if type(historical_inputs) is not bool:
         raise ValueError("historical_inputs must be a JSON boolean")
     if data.get("version") == "draft-needs-screen":
         raise ValueError("draft directions: review before assigning an evaluation version")

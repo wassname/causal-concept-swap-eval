@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Batched Modal multi-shard fan-out wrapper around scripts/01_run_eval.py.
 
 Uses compact fp16 pooled lens bundles mounted on a persistent Modal Volume and small/mid GPUs
@@ -80,6 +79,7 @@ def run_shard(
     n_samples: int | None,
     extra_lens_bundle: str = "",
     lazy_controls: bool = False,
+    position_mask: str = "",
 ) -> dict:
     t0 = time.perf_counter()
     work = Path("/root/work")
@@ -130,11 +130,13 @@ def run_shard(
         cmd += ["--extra-lens-bundle", extra_lens_bundle]
     if lazy_controls:
         cmd += ["--lazy-controls"]
+    if position_mask:
+        cmd += ["--position-mask", position_mask]
 
     env = dict(os.environ)
     env["PYTHONPATH"] = str(work / "src")
     try:
-        proc = subprocess.run(cmd, cwd=str(work), env=env)
+        proc = subprocess.run(cmd, cwd=str(work), env=env, check=False)
         if proc.returncode != 0:
             raise RuntimeError(f"Shard {shard_idx} failed with exit code {proc.returncode}")
     finally:
@@ -170,6 +172,7 @@ def run_all_shards(
     extra_lens_bundle: str = "",
     gpu_choice: str = "A10G",
     lazy_controls: bool = False,
+    position_mask: str = "",
 ) -> list[dict]:
     handles = [
         (
@@ -186,6 +189,7 @@ def run_all_shards(
                 n_samples,
                 extra_lens_bundle,
                 lazy_controls,
+                position_mask,
             ),
         )
         for i, s in shard_pairs
@@ -216,6 +220,7 @@ def main(
     n_samples: int = 0,
     extra_lens_bundle: str = "",
     lazy_controls: bool = False,
+    position_mask: str = "",
 ):
     pairs_text = Path(pairs).read_text()
     plan_text = Path(plan).read_text()
@@ -245,5 +250,6 @@ def main(
         extra_lens_bundle,
         GPU_CHOICE,
         lazy_controls,
+        position_mask,
     )
     print(f"All {len(res)} shard(s) completed for tag={tag}", flush=True)

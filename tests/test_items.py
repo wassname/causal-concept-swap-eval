@@ -7,7 +7,13 @@ from pathlib import Path
 import pytest
 
 from causal_concept_swap.cards import (
-    blind_span_readout, dedup_tokens, format_prompt_md, lead_in_top6, lead_miss_reason, pairs_missing_leads, render_demo_card_md,
+    blind_span_readout,
+    dedup_tokens,
+    format_prompt_md,
+    lead_in_top6,
+    lead_miss_reason,
+    pairs_missing_leads,
+    render_demo_card_md,
 )
 from causal_concept_swap.items import (
     answer_bypass_in_top,
@@ -156,7 +162,7 @@ def test_chat_template_can_introduce_a_source_or_target_token():
         def encode(self, token, *, add_special_tokens):
             return {" user": [1196], " location": [7], "with the user query": [4, 5, 1196, 6], "no overlap": [1]}[token]
 
-    a = dict(name="p.a", user="A question", format="tool", src=[" location"], tgt=[" user"])
+    a = {"name": "p.a", "user": "A question", "format": "tool", "src": [" location"], "tgt": [" user"]}
     b = dict(a, name="p.b", src=a["tgt"], tgt=a["src"])
     modes = {"p.a": ["on", "off"], "p.b": ["off"]}
     errors = token_id_errors([a, b], Tokenizer(), [{"type": "function"}], modes=modes)
@@ -333,7 +339,7 @@ def test_lead_diagnostics_distinguish_absence_low_rank_and_negative_contrast():
 
     a = record("violet red orange yellow green blue indigo white grey")
     b = record("orange")
-    assert blind_span_readout(a, b) == "red yellow green blue indigo white".split()
+    assert blind_span_readout(a, b) == ["red", "yellow", "green", "blue", "indigo", "white"]
     assert lead_miss_reason(" Violet", a, b) == "excluded by word filter"
     assert lead_miss_reason("purple", a, b) == "absent from per-position top 16"
     assert lead_miss_reason("orange", a, b) == "nonpositive contrast -0.300"
@@ -346,10 +352,10 @@ def test_card_requires_complete_matching_clue_spans(monkeypatch):
     check = runpy.run_path(str(scripts / "spot_check_cards.py"))["check_clue_rows"]
     rows = [{"layer": layer, "lens": "jpp", "pos": pos, "at": token, "top": [" word"] * 32}
             for layer in (22, 26) for pos, token in enumerate([" pitch", " black"], 8)]
-    item = dict(user="in the pitch black.", clue="pitch black", clue_rows=rows, readout_prefix_len=10)
+    item = {"user": "in the pitch black.", "clue": "pitch black", "clue_rows": rows, "readout_prefix_len": 10}
     check("p.a", item)
     legacy = [dict(r, pos=None, at=t) for r in rows[::2] for t in (" pitch black", "\n")]
-    check("p.a", dict(user=item["user"], clue=item["clue"], clue_rows=legacy))
+    check("p.a", {"user": item["user"], "clue": item["clue"], "clue_rows": legacy})
     with pytest.raises(ValueError, match="different clue tokens"):
         check("p.a", dict(item, clue_rows=rows[1:]))
     with pytest.raises(ValueError, match="positions"):
@@ -461,6 +467,7 @@ def test_amended_v3_gates_and_card_renderer():
 
 def test_v4_splits_pass_strict_evaluation_checks():
     from collections import Counter
+
     from causal_concept_swap.label_requests import TOOL_ACTIONS
 
     expected = [

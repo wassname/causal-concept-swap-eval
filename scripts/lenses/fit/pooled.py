@@ -7,12 +7,18 @@ just the sum over all kept source positions divided by their total count.
 
 import argparse
 import json
+import sys
 from contextlib import ExitStack
 from pathlib import Path
 
 import torch
-from prepare import MODEL
 from transformers import AutoModelForCausalLM
+
+_LENSES_DIR = str(Path(__file__).resolve().parents[1])
+if _LENSES_DIR not in sys.path:
+    sys.path.insert(0, _LENSES_DIR)
+
+from prepare import MODEL
 
 
 def capture(model, ids, layers, rows):

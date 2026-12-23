@@ -4,6 +4,10 @@ set dotenv-load := false
 test:
     uv run pytest -q
 
+# Static lint check across package, scripts, and tests
+lint:
+    uv run ruff check src/ scripts/*.py scripts/data/ scripts/lenses/ tests/
+
 # Fast offline smoke test: verify datasets, regenerate hero figure + social preview + demo cards
 smoke:
     uv run pytest -q

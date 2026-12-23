@@ -20,7 +20,7 @@ Provide a clean, reproducible, zero-leakage benchmark for evaluating whether act
 
 - At most 8 code/doc files in any directory (`just layout` checks this).
 - Package code: `src/causal_concept_swap/`
-- Numbered entry scripts: `scripts/01..07_*.py` (one-off work goes in ignored `scripts/scratch/`)
+- Numbered entry scripts: `scripts/01..08_*.py`; lens builders/fitters in `scripts/lenses/` (`fit/` subfolder); data screens in `scripts/data/` (one-off work goes in ignored `scripts/scratch/`)
 - Tests mirroring package: `tests/test_*.py` (one-off debug tests go in ignored `tests/tdd/`)
 - Datasets: `data/`
 - Figures & reports: `docs/`
@@ -43,5 +43,6 @@ Rendered by `src/causal_concept_swap/cards.py::render_demo_card_md`. Follow Gurn
 ## Commands
 
 - `just test` — offline unit tests (dataset zero-leakage, fused edit math parity, bootstrap CIs).
+- `just lint` — static ruff check across package, scripts, and tests.
 - `just smoke` — unit tests + offline regeneration of hero figure, social preview, and 8-category demo cards.
 - `just layout` — verify every directory has at most 8 files.

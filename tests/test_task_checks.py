@@ -7,8 +7,20 @@ from pathlib import Path
 import pytest
 
 from causal_concept_swap.cards import format_answer_cell
-from causal_concept_swap.items import bash_command, literal_option, needs_controls, outcome, unknown_long_option
-from causal_concept_swap.metrics import cut_short, has_think, score_draw, scored_answer, supported_swap
+from causal_concept_swap.items import (
+    bash_command,
+    literal_option,
+    needs_controls,
+    outcome,
+    unknown_long_option,
+)
+from causal_concept_swap.metrics import (
+    cut_short,
+    has_think,
+    score_draw,
+    scored_answer,
+    supported_swap,
+)
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 CALL = '<tool_call>{"name":"bash","arguments":{"command":"head -n 5 notes.txt"}}</tool_call>'

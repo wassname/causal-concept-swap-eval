@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Render verbatim holdout demo cards (3-row headline + collapsed evidence) to Markdown."""
 
 from __future__ import annotations
