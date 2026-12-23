@@ -113,9 +113,15 @@ def requests(item: dict, reply: str) -> tuple[dict, dict, dict]:
     )
 
 
+def default_jev_cache() -> Path:
+    env = os.environ.get("CCSE_JEV_CACHE_DIR")
+    return Path(env) if env else Path("outputs/jev_choice_cache")
+
+
 def jev_call(req: dict, *, cache_dir: Path | None = None) -> dict:
     """Call OpenRouter's Jev decision API with order-preserving disk caching and exponential backoff."""
-    cache = cache_dir if cache_dir is not None else Path("outputs/jev_choice_cache")
+    cache = cache_dir if cache_dir is not None else default_jev_cache()
+    cache.mkdir(parents=True, exist_ok=True)
     body = json.dumps(req).encode()
     # Choice order is experimental input. Never reuse the old sorted-key choice cache.
     choice = any(q["type"] == "choice" for q in req["questions"].values())
