@@ -198,15 +198,22 @@ class LensBundle:
             return list(raw_layers.get(name, raw_layers.get(base_lens(name), LAYERS)))
         return list(raw_layers)
 
-    def is_resid_lens(self, bname: str) -> bool:
+    def space_of(self, bname: str) -> str:
+        """Return hook space: 'resid', 'v_proj', 'k_proj', or 'wide' (pre-proj mlp+attn)."""
         meta = self.lens_meta.get(bname, {})
         if "space" in meta:
-            return meta["space"] == "resid"
+            space = meta["space"]
+            if space not in ("resid", "wide", "v_proj", "k_proj"):
+                raise ValueError(f"Unsupported lens space {space!r} for {bname!r}")
+            return space
         if bname in RESID_LENSES:
-            return True
+            return "resid"
         mat_key = meta.get("base", bname)
         sample_l = next(iter(self.J_cpu[mat_key]))
-        return self.J_cpu[mat_key][sample_l].shape[1] == self.W_U_cpu.shape[1]
+        return "resid" if self.J_cpu[mat_key][sample_l].shape[1] == self.W_U_cpu.shape[1] else "wide"
+
+    def is_resid_lens(self, bname: str) -> bool:
+        return self.space_of(bname) == "resid"
 
     def mean_h_for(self, lens_name: str) -> dict[int, torch.Tensor] | None:
         meta = self.lens_meta.get(base_lens(lens_name), {})
@@ -235,16 +242,16 @@ class LensBundle:
         if meta.get("fold_norm_w", False):
             U = U * self.norm_w_cpu.unsqueeze(0)
         ns = len(src_ids)
-        resid_mode = self.is_resid_lens(bname)
+        space = self.space_of(bname)
         out = {}
         for layer in self.layers_for(lens_name, raw_layers):
             J_l = self.J_cpu[mat_key][layer].float()
             V = (U @ J_l).T  # [width, K]
             if meta.get("normalize_cols", False):
                 V = V / V.norm(dim=0, keepdim=True).clamp_min(1e-12)
-            if resid_mode:
+            if space in ("resid", "v_proj", "k_proj"):
                 pb = build_part_basis(V, ns)
-                out[layer] = {"resid": {k: v.to(self.dev) for k, v in pb.items()}}
+                out[layer] = {space: {k: v.to(self.dev) for k, v in pb.items()}}
             else:
                 mw = model_layers[layer].mlp.down_proj.in_features
                 layer_bases = {}
@@ -328,66 +335,57 @@ class RolloutRunner:
     def register_hooks(self, st: ExitStack, lens_name: str, ctx) -> None:
         bname = base_lens(lens_name)
         part = part_of(lens_name)
-        resid_mode = self.bundle.is_resid_lens(bname)
+        space = self.bundle.space_of(bname)
         lens_rule = rule_of(lens_name, self.edit_rule)
         mh = self.bundle.mean_h_for(lens_name)
         layers = self.bundle.layers_for(lens_name, self.raw_layers)
 
         if isinstance(ctx, (FusedLegacyPinvContext, FusedRank1Context)):
-            for layer in layers:
-                blk = self.model.model.layers[layer]
-                if resid_mode:
-                    def f_post(m, a, out, layer=layer):
-                        h = ctx.apply(out[0] if isinstance(out, tuple) else out, layer, "resid")
-                        return (h, *out[1:]) if isinstance(out, tuple) else h
-                    st.callback(blk.register_forward_hook(f_post).remove)
-                else:
-                    for key, mod in (("mlp", blk.mlp.down_proj), ("attn", blk.self_attn.o_proj)):
-                        if part not in (None, key):
-                            continue
-                        def f_pre(m, a, layer=layer, key=key):
-                            return (ctx.apply(a[0], layer, key), *a[1:])
-                        st.callback(mod.register_forward_pre_hook(f_pre).remove)
-            return
-
-        def apply_edit(x: torch.Tensor, layer: int, key: str) -> torch.Tensor:
-            if not ctx.active_groups or (isinstance(ctx.pos_gain, (int, float)) and ctx.pos_gain == 0.0):
+            edit_fn = ctx.apply
+        else:
+            def edit_fn(x: torch.Tensor, layer: int, key: str) -> torch.Tensor:
+                if not ctx.active_groups or (isinstance(ctx.pos_gain, (int, float)) and ctx.pos_gain == 0.0):
+                    return x
+                x = x.clone()
+                mh_l = mh[layer] if (mh is not None and key == "resid") else None
+                for idx_t, alphas_t, basis, ns, add, remove in ctx.active_groups:
+                    sub = x.index_select(0, idx_t)
+                    delta = compute_edit_delta(
+                        sub,
+                        basis[layer][key],
+                        ns,
+                        add=add,
+                        remove=remove,
+                        rule=lens_rule,
+                        latch=self.edit_latch,
+                        alphas=alphas_t,
+                        norm_cap=self.edit_norm_cap,
+                        mean_h=mh_l,
+                    )
+                    if ctx.pos_gain is not None:
+                        pg = ctx.pos_gain.index_select(0, idx_t) if isinstance(ctx.pos_gain, torch.Tensor) else ctx.pos_gain
+                        delta = delta * pg
+                    x.index_copy_(0, idx_t, sub + delta.to(x.dtype))
                 return x
-            x = x.clone()
-            mh_l = mh[layer] if (mh is not None and key == "resid") else None
-            for idx_t, alphas_t, basis, ns, add, remove in ctx.active_groups:
-                sub = x.index_select(0, idx_t)
-                delta = compute_edit_delta(
-                    sub,
-                    basis[layer][key],
-                    ns,
-                    add=add,
-                    remove=remove,
-                    rule=lens_rule,
-                    latch=self.edit_latch,
-                    alphas=alphas_t,
-                    norm_cap=self.edit_norm_cap,
-                    mean_h=mh_l,
-                )
-                if ctx.pos_gain is not None:
-                    pg = ctx.pos_gain.index_select(0, idx_t) if isinstance(ctx.pos_gain, torch.Tensor) else ctx.pos_gain
-                    delta = delta * pg
-                x.index_copy_(0, idx_t, sub + delta.to(x.dtype))
-            return x
 
         for layer in layers:
             blk = self.model.model.layers[layer]
-            if resid_mode:
+            if space == "resid":
                 def f_post(m, a, out, layer=layer):
-                    h = apply_edit(out[0] if isinstance(out, tuple) else out, layer, "resid")
+                    h = edit_fn(out[0] if isinstance(out, tuple) else out, layer, "resid")
                     return (h, *out[1:]) if isinstance(out, tuple) else h
                 st.callback(blk.register_forward_hook(f_post).remove)
+            elif space in ("v_proj", "k_proj"):
+                proj_mod = getattr(blk.self_attn, space)
+                def f_kv(m, a, out, layer=layer, key=space):
+                    return edit_fn(out, layer, key)
+                st.callback(proj_mod.register_forward_hook(f_kv).remove)
             else:
                 for key, mod in (("mlp", blk.mlp.down_proj), ("attn", blk.self_attn.o_proj)):
                     if part not in (None, key):
                         continue
                     def f_pre(m, a, layer=layer, key=key):
-                        return (apply_edit(a[0], layer, key), *a[1:])
+                        return (edit_fn(a[0], layer, key), *a[1:])
                     st.callback(mod.register_forward_pre_hook(f_pre).remove)
 
     def _build_hook_ctx(self, lens_name: str, row_meta, group_specs):
@@ -395,7 +393,8 @@ class RolloutRunner:
         if self.edit_norm_cap is None and (lens_rule == "legacy_pinv" or lens_rule in FUSED_RANK1_RULES):
             bname = base_lens(lens_name)
             part = part_of(lens_name)
-            hkeys = ("resid",) if self.bundle.is_resid_lens(bname) else tuple(
+            space = self.bundle.space_of(bname)
+            hkeys = (space,) if space in ("resid", "v_proj", "k_proj") else tuple(
                 k for k in ("mlp", "attn") if part in (None, k)
             )
             layers = self.bundle.layers_for(lens_name, self.raw_layers)

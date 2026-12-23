@@ -111,6 +111,10 @@ uv run python scripts/lenses/fit/omega_jlens.py         # frequency variants, no
 
 `gain_uc_jpp` centres the unembedding and folds in final RMSNorm gain. `centered_jpp` also subtracts the corpus residual mean and normalises columns, but omits gain. `gain_centered_jpp` combines both. Append `__pos_sign_guarded` to use positive-only edits. The runner reads these options from the extra bundle, not the model name.
 
+### Hook spaces and position masks
+
+`LensBundle` (`src/causal_concept_swap/rollout.py`) reads `meta[lens]["space"]` to attach hooks at the exact site where a method operates: `"resid"` (post-block residual stream, `[d_model, d_model]`), `"wide"` (pre-projection `mlp.down_proj` + `self_attn.o_proj`), `"v_proj"` (post-`self_attn.v_proj` KV-cache values, `[d_model, n_kv_heads * head_dim]`), or `"k_proj"` (post-`self_attn.k_proj`). Combine any hook space with `--position-mask {all,user_only,user_ramp32}` (for example, `space="v_proj"` with `--position-mask user_only` evaluates prefix-only KV-value edits cleanly).
+
 ## Reference configurations
 
 <!-- PI/OpenAI: identify archived runs and keep candidate screens separate. -->

@@ -226,3 +226,73 @@ def test_rollout_model_label_and_layer_override():
     assert LensBundle.layers_for(None, "self_lens", [16]) == [16]
     assert LensBundle.layers_for(None, "gain_uc_jpp__pos_sign_guarded", {"gain_uc_jpp": [15, 20]}) == [15, 20]
     assert LensBundle.layers_for(None, "jpp", None) == LAYERS
+
+
+def test_v_proj_kv_value_hook_prefix_mask_and_fused_parity(tmp_path):
+    from contextlib import ExitStack
+
+    from transformers import Qwen3Config, Qwen3ForCausalLM
+
+    from causal_concept_swap.rollout import (
+        CompactHookContext,
+        LensBundle,
+        RolloutRunner,
+    )
+
+    torch.manual_seed(0)
+    cfg = Qwen3Config(
+        vocab_size=32, hidden_size=16, intermediate_size=24, head_dim=8,
+        num_hidden_layers=2, num_attention_heads=2, num_key_value_heads=1,
+    )
+    model = Qwen3ForCausalLM(cfg).eval()
+    v_width = model.model.layers[1].self_attn.v_proj.out_features
+    bundle_path = tmp_path / "kv_bundle.pt"
+    torch.save(
+        {
+            "meta": {"mv_lens": {"space": "v_proj"}},
+            "mv_lens": {1: torch.randn(cfg.hidden_size, v_width)},
+        },
+        bundle_path,
+    )
+
+    class TinyTok:
+        def convert_tokens_to_ids(self, _s):
+            return 0
+
+        def encode(self, _s, add_special_tokens=False):
+            return [1]
+
+    plan = {"layers": [1], "edit_rule": "pos_sign_guarded", "n_samples": 1}
+    bundle = LensBundle(model, torch.device("cpu"), bundle_path)
+    assert bundle.space_of("mv_lens") == "v_proj"
+    runner = RolloutRunner(
+        model, TinyTok(), bundle, plan, dev=torch.device("cpu"),
+        max_batch_rows=4, compact_every=4, position_mask="user_only",
+    )
+    basis = bundle.build_basis_gpu("mv_lens__pos_sign_guarded", [2, 3], 4, raw_layers=[1], model_layers=model.model.layers)
+    group_specs = {("p", "edit"): (basis, 2, True, True)}
+    row_meta = [(("p", "edit"), 1.5)]
+    ids = torch.tensor([[5, 6, 7, 8]])
+    mask = torch.tensor([[[0.0], [1.0], [1.0], [0.0]]])
+
+    with torch.inference_mode():
+        base_out = model(input_ids=ids, use_cache=True)
+        fused_ctx = runner._build_hook_ctx("mv_lens__pos_sign_guarded", row_meta, group_specs)
+        fused_ctx.pos_gain = mask
+        with ExitStack() as st:
+            runner.register_hooks(st, "mv_lens__pos_sign_guarded", fused_ctx)
+            fused_out = model(input_ids=ids, use_cache=True)
+
+        ref_ctx = CompactHookContext(row_meta, group_specs, torch.device("cpu"))
+        ref_ctx.pos_gain = mask
+        with ExitStack() as st:
+            runner.register_hooks(st, "mv_lens__pos_sign_guarded", ref_ctx)
+            ref_out = model(input_ids=ids, use_cache=True)
+
+    assert torch.allclose(fused_out.logits, ref_out.logits, atol=1e-5)
+    assert not torch.allclose(fused_out.logits[:, -1], base_out.logits[:, -1], atol=1e-5)
+    # Unmasked token 0 in KV-cache V must remain untouched while masked tokens 1..2 change
+    v_base = base_out.past_key_values.layers[1].values
+    v_fused = fused_out.past_key_values.layers[1].values
+    assert torch.allclose(v_fused[:, :, 0, :], v_base[:, :, 0, :], atol=1e-6)
+    assert not torch.allclose(v_fused[:, :, 1:3, :], v_base[:, :, 1:3, :], atol=1e-5)
