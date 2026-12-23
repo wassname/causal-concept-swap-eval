@@ -87,6 +87,11 @@ LENS_LABELS = {
     "mv_prefix_slow__pos_sign_guarded": "KV-Value M_V prefix-slow pos-sg (v_proj)",
     "mk_prefix_slow": "KV-Key M_K prefix-slow (k_proj)",
     "mk_prefix_slow__pos_sign_guarded": "KV-Key M_K prefix-slow pos-sg (k_proj)",
+    "polar_mv_total__pos_sign_guarded": "Whitened Polar M_V total pos-sg (v_proj)",
+    "ctrl_mv_total__pos_sign_guarded": "Whitened Ridge M_V total pos-sg (v_proj)",
+    "polar_mv_prefix_slow__pos_sign_guarded": "Whitened Polar M_V prefix-slow pos-sg (v_proj)",
+    "ctrl_mv_prefix_slow__pos_sign_guarded": "Whitened Ridge M_V prefix-slow pos-sg (v_proj)",
+    "ctrl_mk_prefix_slow__pos_sign_guarded": "Whitened Ridge M_K prefix-slow pos-sg (k_proj)",
 }
 
 
