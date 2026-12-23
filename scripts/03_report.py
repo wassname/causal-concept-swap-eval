@@ -81,6 +81,12 @@ LENS_LABELS = {
     "omega_jlens_pi4": "ω-J-lens ω=π/4 (Ostrow et al.)",
     "j_fast": "J-fast lag-0 (Yan et al.)",
     "j_slow": "J-slow future-only (Yan et al.)",
+    "mv_total": "KV-Value M_V total (v_proj)",
+    "mv_total__pos_sign_guarded": "KV-Value M_V total pos-sg (v_proj)",
+    "mv_prefix_slow": "KV-Value M_V prefix-slow (v_proj)",
+    "mv_prefix_slow__pos_sign_guarded": "KV-Value M_V prefix-slow pos-sg (v_proj)",
+    "mk_prefix_slow": "KV-Key M_K prefix-slow (k_proj)",
+    "mk_prefix_slow__pos_sign_guarded": "KV-Key M_K prefix-slow pos-sg (k_proj)",
 }
 
 

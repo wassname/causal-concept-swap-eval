@@ -71,7 +71,12 @@ def parse_args() -> argparse.Namespace:
     ap.add_argument("--plan", required=True, help="Eval plan JSON path")
     ap.add_argument("--tag", required=True, help="Output tag -> curve_<tag>.json")
     ap.add_argument("--lens-bundle", default=str(DEFAULT_LENS_BUNDLE), help="Compact fp16 base lens .pt bundle")
-    ap.add_argument("--extra-lens-bundle", default="", help="Optional additive extra-lenses .pt bundle")
+    ap.add_argument(
+        "--extra-lens-bundle",
+        action="append",
+        default=[],
+        help="Optional additive extra-lenses .pt bundle (may be passed multiple times)",
+    )
     ap.add_argument("--model-dir", default=str(MODEL_SNAPSHOT), help="Local cached HF model snapshot")
     ap.add_argument("--max-batch-rows", type=int, default=48, help="Max concurrent rows per decode batch (auto-halves on OOM)")
     ap.add_argument("--prompts-per-batch", type=int, default=2, help="How many prompts to pack into one lens batch")
@@ -140,7 +145,8 @@ def main() -> None:
     ckpt_path = OUT_DIR / f"{args.stage}_{args.tag}.ckpt.jsonl"
     run_md_path = OUT_DIR / f"{args.stage}_{args.tag}.run.md"
 
-    bundles = [Path(p) for p in (args.lens_bundle, args.extra_lens_bundle) if p]
+    extra_bundles = [p for p in args.extra_lens_bundle if p]
+    bundles = [Path(p) for p in (args.lens_bundle, *extra_bundles) if p]
     control_tokens = {"target": uc.CONTROL_TARGET, "sources": list(uc.CONTROL_SOURCES)}
     signature = digest(
         [
@@ -176,7 +182,7 @@ def main() -> None:
         model = AutoModelForCausalLM.from_pretrained(
             args.model_dir, local_files_only=True, dtype=torch.bfloat16
         ).to(dev).eval()
-        bundle = LensBundle(model, dev, args.lens_bundle, args.extra_lens_bundle)
+        bundle = LensBundle(model, dev, args.lens_bundle, extra_bundles)
         runner = RolloutRunner(
             model, tok, bundle, plan, dev=dev, max_batch_rows=max_batch_rows,
             compact_every=args.compact_every, position_mask=position_mask,

@@ -145,14 +145,14 @@ class CompactHookContext:
 class LensBundle:
     """CPU-resident fp16 lens matrices plus unembedding/RMSNorm gain for per-item GPU basis construction."""
 
-    _META_KEYS = frozenset({"layers", "meta", "stats", "norm_w", "mean_h"})
+    _META_KEYS = frozenset({"layers", "meta", "stats", "norm_w", "mean_h", "fit_info"})
 
     def __init__(
         self,
         model,
         dev: torch.device,
         lens_bundle: str | Path,
-        extra_lens_bundle: str | Path = "",
+        extra_lens_bundle: str | Path | list[str | Path] | tuple[str | Path, ...] = "",
     ):
         self.dev = dev
         self.W_U_cpu = model.lm_head.weight.detach().float().cpu()
@@ -172,10 +172,14 @@ class LensBundle:
         if isinstance(self.J_cpu.get("mean_h"), dict):
             mean_h_cpu = {int(layer): t.float().cpu() for layer, t in self.J_cpu["mean_h"].items()}
 
-        if extra_lens_bundle:
-            print(f"Loading additive extra-lens bundle from {extra_lens_bundle}...", flush=True)
-            extra_cpu = torch.load(extra_lens_bundle, map_location="cpu", weights_only=True)
-            self.lens_meta.update(extra_cpu["meta"])
+        extras = [extra_lens_bundle] if isinstance(extra_lens_bundle, (str, Path)) else list(extra_lens_bundle)
+        for extra_path in extras:
+            if not extra_path:
+                continue
+            print(f"Loading additive extra-lens bundle from {extra_path}...", flush=True)
+            extra_cpu = torch.load(extra_path, map_location="cpu", weights_only=True)
+            if isinstance(extra_cpu.get("meta"), dict):
+                self.lens_meta.update(extra_cpu["meta"])
             if "centered_jpp" in self.lens_meta:
                 self.lens_meta["gain_centered_jpp"] = {**self.lens_meta["centered_jpp"], "fold_norm_w": True}
             if "mean_h" in extra_cpu and isinstance(extra_cpu["mean_h"], dict):
