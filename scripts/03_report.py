@@ -214,9 +214,12 @@ def main() -> None:
                     lab = answer_for(it, rep, label)
                     controls = []
                     unresolved = False
+                    active_controls = [c for c in CONTROLS if c in plan.get("methods", CONTROLS)]
                     if not args.unchanged:
-                        for c in CONTROLS:
+                        for c in active_controls:
                             draw = ed[c][astr]
+                            if draw.get("not_applicable"):
+                                continue
                             if draw.get("skipped_lazy"):
                                 if lab == "target":
                                     raise ValueError(f"Skipped control on target: {prefix}|{c}|{astr}")
@@ -283,13 +286,17 @@ def main() -> None:
     ]
 
     if not args.unchanged and "control_tokens" in d["config"]:
-        if d["config"]["control_tokens"] != {"target": CONTROL_TARGET, "sources": list(CONTROL_SOURCES)}:
+        ct = d["config"]["control_tokens"]
+        if ct == {"target": "wrong_axis", "sources": ["ortho_random"]}:
+            lines += ["Controls: matched wrong-axis vector (`ctrl_table`) and orthogonal random vector (`ctrl_random`).", ""]
+        elif ct != {"target": CONTROL_TARGET, "sources": list(CONTROL_SOURCES)}:
             raise ValueError("Curve and scorer disagree on control tokens")
-        hits = {n: items[n]["prompt_control_hits"][mode] for n in names}
-        matches = [f"`{n}`: {', '.join(t.strip() for t in tokens)}" for n, tokens in hits.items() if tokens]
-        lines += [f"Control tokens in rendered prompts: {len(matches)}/{len(names)}. This checks token identity, not a causal effect.", ""]
-        if matches:
-            lines += ["; ".join(matches), ""]
+        else:
+            hits = {n: items[n]["prompt_control_hits"][mode] for n in names}
+            matches = [f"`{n}`: {', '.join(t.strip() for t in tokens)}" for n, tokens in hits.items() if tokens]
+            lines += [f"Control tokens in rendered prompts: {len(matches)}/{len(names)}. This checks token identity, not a causal effect.", ""]
+            if matches:
+                lines += ["; ".join(matches), ""]
     elif not args.unchanged:
         lines += ["Control tokens in rendered prompts: not recorded in this curve.", ""]
     overlaps = sorted({manifest[n]["pair"] for n in names if control_answer_overlap(manifest[n])})
