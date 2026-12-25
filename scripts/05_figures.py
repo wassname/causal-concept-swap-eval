@@ -763,7 +763,7 @@ def render_group2_alignment_demos(out_png: Path, out_svg: Path) -> None:
     )
     ax.text(
         590, 706,
-        "Verified Qwen3-4B (think=on) swaps across all 5 Group 2 domains; matched negative controls stayed on baseline",
+        "Qwen3-4B (think=on) single-turn clue & enacted swaps across 5 Group 2 domains; matched negative controls stayed on baseline",
         fontsize=9.4, color="#5C626B", ha="center", va="top",
     )
 
