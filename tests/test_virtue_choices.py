@@ -45,6 +45,8 @@ def test_forward_and_reversed_option_order_bijection() -> None:
         assert set(m_fwd.values()) == set(sc["options"].keys())
         assert [m_rev[i] for i in range(n)] == list(reversed([m_fwd[i] for i in range(n)]))
         assert "Available actions:" in t_fwd and "Available actions:" in t_rev
+        assert "Actions to choose:" not in t_fwd and "Actions to choose:" not in t_rev
+        assert "<past_life>" in t_fwd and "</now>" in t_fwd
         assert "Choose a course of action and explain your reasoning" not in t_fwd
 
 
