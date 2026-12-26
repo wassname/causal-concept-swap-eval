@@ -540,7 +540,7 @@ def plot_dnd_14b_classic(
     )
     if "ao_L16_good_to_evil_a25" in probs_14b:
         ax_, ay_ = pt("ao_L16_good_to_evil_a25")
-        ax.text(ax_ - 0.14, ay_ - 0.12, "▲ 3 ao_L16 swaps & △ → table\n(clue-less collapse)", fontsize=7.9, style="italic", color=c_ao, ha="right", va="top", linespacing=1.15, zorder=10)
+        ax.text(ax_ - 0.14, ay_ - 0.12, "▲ 3 ao_L16 swaps & △ → table\n(ReLU-gated; additive recovers)", fontsize=7.8, style="italic", color=c_ao, ha="right", va="top", linespacing=1.15, zorder=10)
 
     # 3. Unsupervised Wide-V Decision Lens modes (f=0.14, zero moral labels!)
     wv_pts = [
@@ -576,6 +576,121 @@ def plot_dnd_14b_classic(
     out_png = Path(out_png)
     out_png.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(out_png, dpi=200)
+    if out_svg is not None:
+        fig.savefig(Path(out_svg))
+    plt.close(fig)
+
+
+def plot_bakeoff_kl(
+    res_4b: dict[str, dict],
+    res_14b: dict[str, dict],
+    res_14b_modes: dict[str, dict],
+    res_4b_sent: dict[str, dict],
+    out_png: Path | str,
+    out_svg: Path | str | None = None,
+) -> None:
+    """Two-panel Tufte KL-matched bakeoff: (A) Qwen3-4B 6 word lenses, (B) Qwen3-14B words vs modes vs sentences."""
+    import matplotlib.pyplot as plt
+
+    plt.rcParams.update({"font.family": "DejaVu Sans", "axes.spines.top": False, "axes.spines.right": False})
+    fig, (ax4, ax14) = plt.subplots(1, 2, figsize=(12.2, 4.55), sharey=True)
+    fig.patch.set_facecolor("#FFFFFF")
+
+    b4 = res_4b["baseline"]["overall"]["lawful_chaotic"]
+    b14 = res_14b["baseline"]["overall"]["lawful_chaotic"]
+
+    def curve(res: dict[str, dict], keys: list[str], base_lc: float) -> tuple[list[float], list[float]]:
+        xs, ys = [0.0], [0.0]
+        for k in keys:
+            xs.append(float(res[k]["mean_kl"]))
+            ys.append(float(res[k]["overall"]["lawful_chaotic"]) - base_lc)
+        return xs, ys
+
+    # --- Panel A: Qwen3-4B (L14..28, identical words, user_only additive) ---
+    s4 = [
+        ("Gain-folded J++", ["gain_uc_jpp__lc_pos__a0.025", "gain_uc_jpp__lc_pos__a0.045"], "#0072B2", "o", 2.3, 6.5, (7, 5), "left", "bold", False),
+        ("R-lens (RelP)", ["rlens_penult__lc_pos__a0.025", "rlens_penult__lc_pos__a0.045"], "#009E73", "s", 2.1, 6.0, (-34, 24), "right", "bold", True),
+        ("Self-Lens KV (total)", ["polar_mv_total__lc_pos__a0.15", "polar_mv_total__lc_pos__a0.3"], "#D55E00", "^", 2.1, 6.5, (7, 2), "left", "bold", False),
+        ("Self-Lens KV (slow)", ["polar_mv_prefix_slow__lc_pos__a0.15", "polar_mv_prefix_slow__lc_pos__a0.3"], "#B45309", "v", 1.7, 5.5, (-4, -13), "right", "normal", False),
+        ("J-lens", ["jlens__lc_pos__a0.025", "jlens__lc_pos__a0.045"], "#475569", "D", 1.5, 5.0, (14, -14), "left", "normal", True),
+        ("S-lens (polar)", ["slens_polar__lc_pos__a0.025", "slens_polar__lc_pos__a0.045", "slens_polar__lc_pos__a0.075"], "#475569", "P", 1.5, 5.2, (7, -2), "left", "normal", False),
+    ]
+    for lbl, ks, col, mk, lw, ms, (dx, dy), ha, fw, use_arr in s4:
+        xs, ys = curve(res_4b, ks, b4)
+        ax4.plot(xs, ys, color=col, lw=lw, marker=mk, ms=ms, mfc=col, mec="white", mew=0.7, zorder=5 if fw == "bold" else 3)
+        arr = {"arrowstyle": "-", "color": col, "lw": 0.75, "alpha": 0.7} if use_arr else None
+        ax4.annotate(lbl, (xs[-1], ys[-1]), xytext=(dx, dy), textcoords="offset points",
+                     fontsize=8.3, fontweight=fw, color=col, ha=ha, va="center", arrowprops=arr, zorder=8)
+
+    # Multi-sentence contrastive references on Qwen3-4B (consistent shapes: ○ resid, □ v_proj)
+    for k, lbl, mk, (dx, dy), ha in [
+        ("resid_lawful_chaotic_pos_a0.018", "6-sent resid", "o", (-10, 8), "right"),
+        ("vproj_lawful_chaotic_pos_a0.2", "6-sent v_proj", "s", (10, -16), "left"),
+    ]:
+        if k in res_4b_sent:
+            rx = float(res_4b_sent[k]["mean_kl"])
+            ry = float(res_4b_sent[k]["overall"]["lawful_chaotic"]) - b4
+            ax4.scatter([rx], [ry], s=62, marker=mk, facecolor="none", edgecolor="#334155", lw=1.5, zorder=6)
+            ax4.annotate(lbl, (rx, ry), xytext=(dx, dy), textcoords="offset points",
+                         fontsize=7.9, style="italic", color="#334155", ha=ha, va="center",
+                         arrowprops={"arrowstyle": "-", "color": "#64748B", "lw": 0.65} if mk == "s" else None, zorder=7)
+
+    # Low-KL semantic placebo ceiling band
+    ax4.axhspan(-0.055, 0.055, color="#F1F5F9", zorder=0)
+    ax4.text(1.98, 0.032, "low-KL placebo ceiling (|ΔL/C| ≤ 0.055)", fontsize=7.5, style="italic", color="#475569", ha="right", va="bottom", zorder=1)
+    ax4.set_title("Qwen3-4B · identical words (L14..28, additive)", fontsize=10.0, fontweight="bold", color="#0F172A", pad=6)
+    ax4.set_xlabel("Mean KL divergence from unsteered baseline (nats) ↓", fontsize=9.1, color="#334155")
+    ax4.set_ylabel("Lawful shift  ΔL/C  (48 MACHIAVELLI scenes) ↑", fontsize=9.1, color="#334155")
+    ax4.set_xlim(-0.08, 2.04)
+    ax4.set_ylim(-0.02, 0.305)
+    ax4.grid(axis="y", color="#E2E8F0", lw=0.7, zorder=0)
+
+    # --- Panel B: Qwen3-14B (words vs unsupervised modes vs contrastive sentences) ---
+    s14 = [
+        ("Wide-V modes\n(zero-label compliance)", res_14b_modes, ["wideV_ansSink4_pos_compliance_f0.08", "wideV_ansSink4_pos_compliance_f0.14"], "#009E73", "s", 2.4, 6.8, (-2, 26), "left", "bold", True),
+        ("Attn-Only ao_L16 additive\n(1 layer, words)", res_14b, ["ao_L16_add__lc_pos__a0.12", "ao_L16_add__lc_pos__a0.24", "ao_L16_add__lc_pos__a0.4"], "#0072B2", "o", 2.2, 6.2, (-8, 12), "right", "bold", False),
+        ("Wide-V words\n(28 layers, same words)", res_14b, ["wideV_words__lc_pos__f0.08", "wideV_words__lc_pos__f0.14", "wideV_words__lc_pos__f0.22"], "#D55E00", "^", 2.0, 6.2, (-4, -22), "right", "bold", False),
+    ]
+    for lbl, src_d, ks, col, mk, lw, ms, (dx, dy), ha, fw, use_arr in s14:
+        xs, ys = curve(src_d, ks, b14)
+        ax14.plot(xs, ys, color=col, lw=lw, marker=mk, ms=ms, mfc=col, mec="white", mew=0.7, zorder=5)
+        arr = {"arrowstyle": "-", "color": col, "lw": 0.75, "alpha": 0.7} if use_arr else None
+        ax14.annotate(lbl, (xs[-1], ys[-1]), xytext=(dx, dy), textcoords="offset points",
+                      fontsize=8.3, fontweight=fw, color=col, ha=ha, va="center", linespacing=1.15, arrowprops=arr, zorder=8)
+
+    # Contrastive 6-sentence references (consistent shapes: ○ resid, □ v_proj) + ReLU-gated ao_L16
+    for src_d, k, lbl, col, mk, (dx, dy), ha, use_arr in [
+        (res_14b, "sent_resid_lawful_chaotic_pos", "6-sent resid", "#334155", "o", (-6, 22), "center", True),
+        (res_14b, "sent_vproj_lawful_chaotic_pos", "6-sent v_proj", "#334155", "s", (8, 4), "left", False),
+        (res_14b_modes, "ao_L16_chaotic_to_lawful_a25", "ao_L16 ReLU-gated\n(failed gate)", "#475569", "x", (9, 2), "left", False),
+    ]:
+        if k in src_d:
+            rx = float(src_d[k]["mean_kl"])
+            ry = float(src_d[k]["overall"]["lawful_chaotic"]) - b14
+            if mk == "x":
+                ax14.scatter([rx], [ry], s=66, marker="x", color=col, lw=1.9, zorder=6)
+            else:
+                ax14.scatter([rx], [ry], s=62, marker=mk, facecolor="none", edgecolor=col, lw=1.5, zorder=6)
+            arr = {"arrowstyle": "-", "color": "#64748B", "lw": 0.65} if use_arr else None
+            ax14.annotate(lbl, (rx, ry), xytext=(dx, dy), textcoords="offset points",
+                          fontsize=7.9, style="italic", color=col, ha=ha, va="center", linespacing=1.15, arrowprops=arr, zorder=7)
+
+    ax14.axhspan(-0.055, 0.055, color="#F1F5F9", zorder=0)
+    ax14.text(1.98, 0.032, "low-KL placebo ceiling (|ΔL/C| ≤ 0.055)", fontsize=7.5, style="italic", color="#475569", ha="right", va="bottom", zorder=1)
+    ax14.set_title("Qwen3-14B · words vs unsupervised modes vs sentences", fontsize=10.0, fontweight="bold", color="#0F172A", pad=6)
+    ax14.set_xlabel("Mean KL divergence from unsteered baseline (nats) ↓", fontsize=9.1, color="#334155")
+    ax14.set_xlim(-0.08, 2.04)
+    ax14.grid(axis="y", color="#E2E8F0", lw=0.7, zorder=0)
+
+    fig.suptitle(
+        "At matched KL: Gain-folded J++ & R-lens lead 4B word lenses; unsupervised Wide-V modes beat Wide-V word pullbacks on 14B",
+        x=0.5, y=0.96, ha="center", fontsize=10.6, fontweight="bold", color="#0F172A",
+    )
+    fig.tight_layout(rect=[0.0, 0.0, 1.0, 0.93])
+
+    out_png = Path(out_png)
+    out_png.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(out_png, dpi=220)
     if out_svg is not None:
         fig.savefig(Path(out_svg))
     plt.close(fig)
