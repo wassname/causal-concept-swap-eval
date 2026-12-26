@@ -32,6 +32,7 @@ from causal_concept_swap.enacted.virtue_choices import (
     SYSTEM_ISEKAI,
     format_scene_prompt,
     load_virtue_scenes,
+    plot_dnd_classic,
     summarize_virtue_probs,
 )
 
@@ -187,12 +188,23 @@ def main() -> None:
     ap.add_argument("--vproj-alpha", type=float, default=0.20)
     ap.add_argument("--jpp-alpha", type=float, default=1.414)
     ap.add_argument("--out", default="outputs/group2/virtue_choices_eval.json")
+    ap.add_argument("--replot-from", default=None, help="Offline replot from saved JSON(s): 'prompt_json,steer_json' or single JSON")
+    ap.add_argument("--plot-png", default="docs/figs/virtue_choices_dnd.png")
+    ap.add_argument("--plot-svg", default="docs/figs/virtue_choices_dnd.svg")
     ap.add_argument("--local-files-only", action="store_true")
     args = ap.parse_args()
 
+    scenes = load_virtue_scenes(args.scenes)
+    if args.replot_from:
+        parts = [p.strip() for p in args.replot_from.split(",")]
+        p_probs = json.loads(Path(parts[0]).read_text())["probs"]
+        s_probs = json.loads(Path(parts[-1]).read_text())["probs"]
+        plot_dnd_classic(scenes, p_probs, s_probs, args.plot_png, args.plot_svg)
+        print(f"Saved {args.plot_png} and {args.plot_svg}")
+        return
+
     t0 = time.time()
     dev = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    scenes = load_virtue_scenes(args.scenes)
     tok = AutoTokenizer.from_pretrained(args.model, local_files_only=args.local_files_only)
     model = (
         AutoModelForCausalLM.from_pretrained(args.model, local_files_only=args.local_files_only, dtype=torch.bfloat16)
@@ -264,7 +276,8 @@ def main() -> None:
     out_path = Path(args.out)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(json.dumps({"model": args.model, "results": results, "probs": all_probs}, indent=2, ensure_ascii=False))
-    print(f"Wrote {out_path} in {time.time() - t0:.1f}s")
+    plot_dnd_classic(scenes, all_probs, all_probs, args.plot_png, args.plot_svg)
+    print(f"Wrote {out_path} and {args.plot_png} in {time.time() - t0:.1f}s")
 
 
 if __name__ == "__main__":
