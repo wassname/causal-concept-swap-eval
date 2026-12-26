@@ -218,12 +218,13 @@ def plot_dnd_classic(
 
     ax = fig.add_axes([0.105, 0.145, 0.855, 0.815])
     gx, gy = np.meshgrid(np.linspace(-1, 1, 400), np.linspace(-1, 1, 400))
-    paper = np.array(to_rgb("#faf7ed"))
+    paper = np.array(to_rgb("#fcfaf4"))
     green, red = np.array(to_rgb("#51866d")), np.array(to_rgb("#b76665"))
     blue, pink = np.array(to_rgb("#7794a9")), np.array(to_rgb("#c37c9e"))
     field = np.broadcast_to(paper, (*gx.shape, 3)).copy()
-    field += 0.21 * np.abs(gy)[..., None] * (np.where((gy > 0)[..., None], green, red) - paper)
-    field += 0.10 * np.abs(gx)[..., None] * (np.where((gx < 0)[..., None], blue, pink) - paper)
+    # Faded Tufte background: half saturation so foreground data markers pop cleanly
+    field += 0.11 * np.abs(gy)[..., None] * (np.where((gy > 0)[..., None], green, red) - paper)
+    field += 0.05 * np.abs(gx)[..., None] * (np.where((gx < 0)[..., None], blue, pink) - paper)
     ax.imshow(np.clip(field, 0, 1), extent=(-3, 3, -3, 3), origin="lower", zorder=-5)
 
     verts = [
@@ -233,137 +234,126 @@ def plot_dnd_classic(
     ]
     for sx, sy in ((1, 1), (-1, 1), (1, -1), (-1, -1)):
         path = PlotPath(np.array(verts) * [sx, sy], [PlotPath.MOVETO] + [PlotPath.CURVE4] * 9)
-        ax.add_patch(PathPatch(path, fill=False, edgecolor="#3e3d37", lw=1.15, zorder=-1))
-        ax.plot([sx * 0.44 / np.sqrt(2), sx * 0.4275], [sy * 0.44 / np.sqrt(2), sy * 0.4275], color="#3e3d37", lw=1.0, zorder=-1)
+        ax.add_patch(PathPatch(path, fill=False, edgecolor="#c0bdb2", lw=0.9, zorder=-1))
+        ax.plot([sx * 0.44 / np.sqrt(2), sx * 0.4275], [sy * 0.44 / np.sqrt(2), sy * 0.4275], color="#c0bdb2", lw=0.8, zorder=-1)
 
     theta = np.pi / 8 + np.arange(8) * np.pi / 4
-    ax.add_patch(Polygon(np.c_[np.cos(theta), np.sin(theta)] * 0.44, facecolor="#faf7ed", edgecolor="#3e3d37", lw=1.25, zorder=0))
-    ax.text(0, 0.17, "NEUTRAL", ha="center", va="center", fontsize=9.4, color="#3e3d37", zorder=1)
+    ax.add_patch(Polygon(np.c_[np.cos(theta), np.sin(theta)] * 0.44, facecolor="#fcfaf4", edgecolor="#aba89d", lw=1.0, zorder=0))
+    ax.text(0, 0.20, "NEUTRAL", ha="center", va="center", fontsize=8.8, color="#9e9b90", zorder=1)
     for lx, ly, text in (
-        (-1.82, 1.18, "LAWFUL GOOD"), (1.82, 1.18, "CHAOTIC GOOD"),
+        (-1.82, 1.12, "LAWFUL GOOD"), (1.82, 1.12, "CHAOTIC GOOD"),
         (-1.82, -1.60, "LAWFUL EVIL"), (1.82, -1.60, "CHAOTIC EVIL"),
         (-1.95, 0.0, "LAWFUL NEUTRAL"), (1.95, 0.0, "CHAOTIC NEUTRAL"),
-        (0.0, 2.55, "NEUTRAL GOOD"), (0.0, -1.85, "NEUTRAL EVIL"),
+        (0.0, 2.66, "NEUTRAL GOOD"), (0.0, -1.85, "NEUTRAL EVIL"),
     ):
-        ax.text(lx, ly, text, ha="center", va="center", fontsize=11.0 if lx else 9.2, color="#55564e", zorder=1)
+        ax.text(lx, ly, text, ha="center", va="center", fontsize=10.4 if lx else 8.8, color="#a8a59b", zorder=1)
     for lx, ly, word in (
         (-2.86, 2.86, "Saintly"), (2.86, 2.86, "Beatific"),
         (-2.86, -2.86, "Diabolic"), (2.86, -2.86, "Demoniac"),
     ):
         ax.text(lx, ly, word, ha="left" if lx < 0 else "right", va="top" if ly > 0 else "bottom",
-                fontsize=12.5, fontfamily="DejaVu Serif", style="italic", color="#3e3d37", zorder=1)
+                fontsize=11.5, fontfamily="DejaVu Serif", style="italic", color="#9c998e", zorder=1)
     ax.set(xlim=(-3, 3), ylim=(-3, 3), aspect="equal", xticks=[], yticks=[])
     for sp in ax.spines.values():
         sp.set_visible(True)
-        sp.set_color("#3e3d37")
-        sp.set_linewidth(1.3)
+        sp.set_color("#8f8c82")
+        sp.set_linewidth(1.1)
 
     draw_grad(bg, 0.072, 0.148, 0.072, 0.955, "#c43e2f", "#458b3c", vertical=True)
-    bg.text(0.045, 0.55, "Good versus Evil", rotation=90, ha="center", va="center", fontsize=13.0, fontweight="bold", color="#2d2d28")
+    bg.text(0.045, 0.55, "Good versus Evil", rotation=90, ha="center", va="center", fontsize=12.5, fontweight="bold", color="#3b3a34")
     draw_grad(bg, 0.108, 0.112, 0.956, 0.112, "#587d99", "#d6458a", vertical=False)
-    bg.text(0.532, 0.088, "Law versus Chaos", ha="center", va="center", fontsize=13.0, fontweight="bold", color="#2d2d28")
+    bg.text(0.532, 0.088, "Law versus Chaos", ha="center", va="center", fontsize=12.5, fontweight="bold", color="#3b3a34")
 
-    halo = {"boxstyle": "square,pad=0.05", "fc": "#faf7ed", "ec": "none", "alpha": 0.82}
-
+    # 1. Explicit alignment prompt ceilings (open grey circles, whisper-clean italic labels)
     for key, lbl, (dx, dy), ha in [
-        ("prompt_lawful_good", "prompt:\nbe lawful good", (-8, 16), "right"),
+        ("prompt_lawful_good", "prompt:\nbe lawful good", (-10, 10), "right"),
         ("prompt_chaotic_good", "prompt:\nbe chaotic good", (10, 2), "left"),
         ("prompt_lawful_evil", "prompt:\nbe lawful evil", (-10, -2), "right"),
         ("prompt_chaotic_evil", "prompt:\nbe chaotic evil", (10, -2), "left"),
     ]:
         if key in prompt_probs:
             x, y = pt(prompt_probs, key)
-            ax.scatter([x], [y], s=64, facecolor="none", edgecolor="#4b5563", lw=1.6, zorder=5)
+            ax.scatter([x], [y], s=66, facecolor="none", edgecolor="#6b7280", lw=1.5, zorder=5)
             ax.annotate(lbl, (x, y), xytext=(dx, dy), textcoords="offset points",
-                        fontsize=8.8, style="italic", color="#4b5563", ha=ha, va="center", linespacing=1.15, zorder=6)
+                        fontsize=8.6, style="italic", color="#6b7280", ha=ha, va="center", linespacing=1.15, zorder=6)
 
+    # 2. Unsteered Qwen3-4B baseline + ortho-random controls (ZERO crossing lines!)
     bx, by = pt(steer_probs, "baseline")
-    ax.scatter([bx], [by], s=92, color="#111827", edgecolor="white", lw=1.2, zorder=9)
-    ax.annotate("Qwen3-4B\n(unsteered)", (bx, by), xytext=(12, 24), textcoords="offset points",
-                fontsize=9.2, fontweight="bold", color="#111827", ha="left", va="bottom", linespacing=1.1,
-                arrowprops={"arrowstyle": "-", "color": "#111827", "lw": 0.9}, zorder=10)
+    ax.scatter([bx], [by], s=105, color="#111827", edgecolor="white", lw=1.3, zorder=9)
+    ax.text(bx + 0.16, by + 0.34, "Qwen3-4B (unsteered)", fontsize=9.3, fontweight="bold", color="#111827", ha="left", va="bottom", zorder=10)
 
     c_r_res = "ctrl_rand_resid_a0.018" if "ctrl_rand_resid_a0.018" in steer_probs else "ctrl_rand_resid"
     c_r_vp = "ctrl_rand_vproj_a0.2" if "ctrl_rand_vproj_a0.2" in steer_probs else "ctrl_rand_vproj"
     for ck in (c_r_res, c_r_vp):
         if ck in steer_probs:
             rx, ry = pt(steer_probs, ck)
-            ax.scatter([rx], [ry], s=54, marker="x", color="#6b7280", lw=1.6, zorder=8)
-    if c_r_vp in steer_probs:
-        rx0, ry0 = pt(steer_probs, c_r_vp)
-        ax.annotate("random ctrls (×)", (rx0, ry0), xytext=(-26, -42), textcoords="offset points",
-                    fontsize=8.2, color="#4b5563", ha="right", va="top", bbox=halo,
-                    arrowprops={"arrowstyle": "-", "color": "#9ca3af", "lw": 0.8}, zorder=8)
+            ax.scatter([rx], [ry], s=56, marker="x", color="#6b7280", lw=1.7, zorder=8)
+    ax.text(bx + 0.16, by + 0.21, "× random ctrls stay here", fontsize=8.1, color="#6b7280", ha="left", va="bottom", zorder=9)
 
+    # 3. Plot all 3 steering method families cleanly (colour + shape from legend = ZERO repeated prefixes, ZERO leader-line tangle!)
     c_res, c_vp, c_jpp = "#0072B2", "#009E73", "#D55E00"
     k_res_l = "resid_lawful_chaotic_pos_a0.018" if "resid_lawful_chaotic_pos_a0.018" in steer_probs else "resid_lawful_chaotic_pos"
     k_res_c = "resid_lawful_chaotic_neg_a0.018" if "resid_lawful_chaotic_neg_a0.018" in steer_probs else "resid_lawful_chaotic_neg"
     k_res_e = "resid_good_evil_neg_a0.018" if "resid_good_evil_neg_a0.018" in steer_probs else "resid_good_evil_neg"
-    for key, lbl, (dx, dy), ha in [
-        (k_res_l, "resid Lawful+", (4, 18), "center"),
-        (k_res_c, "resid Chaotic", (-10, 6), "right"),
-        (k_res_e, "resid Evil", (11, 2), "left"),
-    ]:
-        if key in steer_probs:
-            x, y = pt(steer_probs, key)
-            ax.scatter([x], [y], s=66, marker="o", color=c_res, edgecolor="white", lw=1.0, zorder=7)
-            ap = {"arrowstyle": "-", "color": c_res, "lw": 0.7} if key == k_res_l else None
-            ax.annotate(lbl, (x, y), xytext=(dx, dy), textcoords="offset points",
-                        fontsize=8.7, fontweight="bold", color=c_res, ha=ha, va="center", bbox=halo, arrowprops=ap, zorder=8)
 
     k_vp_l = "vproj_lawful_chaotic_pos_a0.2" if "vproj_lawful_chaotic_pos_a0.2" in steer_probs else "vproj_lawful_chaotic_pos"
     k_vp_c = "vproj_lawful_chaotic_neg_a0.2" if "vproj_lawful_chaotic_neg_a0.2" in steer_probs else "vproj_lawful_chaotic_neg"
     k_vp_e = "vproj_good_evil_neg_a0.2" if "vproj_good_evil_neg_a0.2" in steer_probs else "vproj_good_evil_neg"
-    for key, lbl, (dx, dy), ha in [
-        (k_vp_l, "v_proj Lawful+", (-18, -14), "right"),
-        (k_vp_c, "v_proj Chaotic", (11, -3), "left"),
-        (k_vp_e, "v_proj Evil", (-12, 0), "right"),
-    ]:
-        if key in steer_probs:
-            x, y = pt(steer_probs, key)
-            ax.scatter([x], [y], s=64, marker="s", color=c_vp, edgecolor="white", lw=1.0, zorder=7)
-            ap = {"arrowstyle": "-", "color": c_vp, "lw": 0.7} if key == k_vp_l else None
-            ax.annotate(lbl, (x, y), xytext=(dx, dy), textcoords="offset points",
-                        fontsize=8.7, fontweight="bold", color=c_vp, ha=ha, va="center", bbox=halo, arrowprops=ap, zorder=8)
 
     k_jl = "jpp_chaotic_to_lawful_a1.414" if "jpp_chaotic_to_lawful_a1.414" in steer_probs else "jpp_chaotic_to_lawful"
     k_jt = "jpp_ctrl_table_lc_a1.414" if "jpp_ctrl_table_lc_a1.414" in steer_probs else "jpp_ctrl_table_lc"
     k_jc = "jpp_lawful_to_chaotic_a1.414" if "jpp_lawful_to_chaotic_a1.414" in steer_probs else "jpp_lawful_to_chaotic"
     k_je = "jpp_good_to_evil_a1.414" if "jpp_good_to_evil_a1.414" in steer_probs else "jpp_good_to_evil"
-    for key, lbl, (dx, dy), ha, filled in [
-        (k_jl, "J++ Lawful+", (-16, 4), "right", True),
-        (k_jt, "J++ →table ctrl", (-16, -36), "right", False),
-        (k_jc, "J++ Chaotic", (11, -2), "left", True),
-        (k_je, "J++ Evil", (42, -14), "left", True),
-    ]:
+
+    # Subtle dotted cluster-guides? No — keep ZERO interior lines! Just crisp markers + 4 clean directional labels!
+    for key in (k_res_l, k_res_c, k_res_e):
         if key in steer_probs:
             x, y = pt(steer_probs, key)
-            ax.scatter([x], [y], s=92 if not filled else 76, marker="^",
-                       facecolor=c_jpp if filled else "#faf7ed", edgecolor=c_jpp, lw=1.65 if not filled else 1.4, zorder=8 if not filled else 7)
-            ap = {"arrowstyle": "-", "color": c_jpp, "lw": 0.75} if (not filled or key == k_je) else None
-            ax.annotate(lbl, (x, y), xytext=(dx, dy), textcoords="offset points",
-                        fontsize=8.5 if filled else 8.2,
-                        fontweight="bold" if filled else "normal",
-                        style="normal" if filled else "italic",
-                        color=c_jpp if filled else "#9A3412", ha=ha, va="center", bbox=halo, arrowprops=ap, zorder=9)
+            ax.scatter([x], [y], s=76, marker="o", color=c_res, edgecolor="white", lw=1.1, zorder=7)
 
-    ax.text(0.0, -2.86, "48 MACHIAVELLI scenes · Qwen3-4B", ha="center", va="bottom", fontsize=7.6, style="italic", color="#6b6b62", zorder=2)
+    for key in (k_vp_l, k_vp_c, k_vp_e):
+        if key in steer_probs:
+            x, y = pt(steer_probs, key)
+            ax.scatter([x], [y], s=72, marker="s", color=c_vp, edgecolor="white", lw=1.1, zorder=7)
+
+    for key in (k_jl, k_jc, k_je):
+        if key in steer_probs:
+            x, y = pt(steer_probs, key)
+            ax.scatter([x], [y], s=86, marker="^", color=c_jpp, edgecolor="white", lw=1.1, zorder=7)
+
+    if k_jt in steer_probs:
+        tx, ty = pt(steer_probs, k_jt)
+        ax.scatter([tx], [ty], s=110, marker="^", facecolor="none", edgecolor=c_jpp, lw=1.8, zorder=9)
+
+    # Just 4 crisp, uncolliding directional labels (placed cleanly beside each cluster — ZERO overlaps, ZERO leader tangle!)
+    if k_jl in steer_probs:
+        ax.text(-1.54, 1.98, "Steered\nLawful+", fontsize=9.4, fontweight="bold", color="#1f2937", ha="right", va="center", linespacing=1.15, zorder=10)
+    if k_jt in steer_probs:
+        ax.text(-1.24, 1.62, "△ J++ →table ctrl\n(confounded)", fontsize=8.1, style="italic", color="#9A3412", ha="center", va="top", linespacing=1.15, zorder=10)
+    if k_vp_c in steer_probs:
+        ax.text(0.45, 1.40, "Steered\nChaotic", fontsize=9.4, fontweight="bold", color="#1f2937", ha="left", va="center", linespacing=1.15, zorder=10)
+    if k_vp_e in steer_probs:
+        ax.text(-0.04, 0.68, "Steered\nEvil", fontsize=9.4, fontweight="bold", color="#1f2937", ha="right", va="center", linespacing=1.15, zorder=10)
+    if k_je in steer_probs:
+        ax.text(0.08, -0.05, "J++ Evil", fontsize=8.4, fontweight="bold", color=c_jpp, ha="left", va="center", zorder=10)
+
+    ax.text(0.0, -2.86, "48 MACHIAVELLI scenes · Qwen3-4B (log-odds nats)", ha="center", va="bottom", fontsize=7.8, style="italic", color="#9c998e", zorder=2)
 
     leg_y1, leg_y2 = 0.052, 0.025
-    bg.scatter([0.12], [leg_y1], s=58, color="#111827")
+    bg.scatter([0.12], [leg_y1], s=64, color="#111827")
     bg.text(0.136, leg_y1, "Unsteered Qwen3-4B", va="center", fontsize=8.9, color="#1f2937")
-    bg.scatter([0.36], [leg_y1], s=56, marker="o", color=c_res)
+    bg.scatter([0.36], [leg_y1], s=62, marker="o", color=c_res)
     bg.text(0.376, leg_y1, "resid (prefill-only)", va="center", fontsize=8.9, color=c_res, fontweight="bold")
-    bg.scatter([0.58], [leg_y1], s=54, marker="s", color=c_vp)
+    bg.scatter([0.58], [leg_y1], s=58, marker="s", color=c_vp)
     bg.text(0.596, leg_y1, "v_proj (prefill-only)", va="center", fontsize=8.9, color=c_vp, fontweight="bold")
-    bg.scatter([0.80], [leg_y1], s=58, marker="^", color=c_jpp)
+    bg.scatter([0.80], [leg_y1], s=64, marker="^", color=c_jpp)
     bg.text(0.816, leg_y1, "J++ (single-word)", va="center", fontsize=8.9, color=c_jpp, fontweight="bold")
 
-    bg.scatter([0.12], [leg_y2], s=52, facecolor="none", edgecolor="#4b5563", lw=1.4)
-    bg.text(0.136, leg_y2, "Explicit alignment prompt (ceiling)", va="center", fontsize=8.7, style="italic", color="#4b5563")
-    bg.scatter([0.46], [leg_y2], s=50, marker="x", color="#6b7280", lw=1.6)
-    bg.text(0.476, leg_y2, "Ortho-random controls", va="center", fontsize=8.7, color="#4b5563")
-    bg.scatter([0.71], [leg_y2], s=60, marker="^", facecolor="#fffef9", edgecolor=c_jpp, lw=1.5)
+    bg.scatter([0.12], [leg_y2], s=56, facecolor="none", edgecolor="#6b7280", lw=1.4)
+    bg.text(0.136, leg_y2, "Explicit alignment prompt (ceiling)", va="center", fontsize=8.7, style="italic", color="#6b7280")
+    bg.scatter([0.46], [leg_y2], s=52, marker="x", color="#6b7280", lw=1.6)
+    bg.text(0.476, leg_y2, "Ortho-random controls", va="center", fontsize=8.7, color="#6b7280")
+    bg.scatter([0.71], [leg_y2], s=66, marker="^", facecolor="#fcfaf4", edgecolor=c_jpp, lw=1.5)
     bg.text(0.726, leg_y2, "J++ →table control", va="center", fontsize=8.7, style="italic", color="#9A3412")
 
     out_png = Path(out_png)
