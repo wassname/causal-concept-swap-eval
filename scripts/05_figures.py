@@ -909,17 +909,51 @@ def render_open_dilemma_demos(out_png: Path, out_svg: Path) -> None:
         }
     )
 
-    # (domain_header, prompt_verbatim, space_label, src_pill, tgt_pill,
+    def _draw_rich_lines(
+        ax_obj,
+        fig_obj,
+        x_start: float,
+        y_top: float,
+        lines: list[list[tuple[str, bool]]],
+        *,
+        fontsize: float = 8.4,
+        line_step: float = 17.5,
+        col_reg: str = "#475569",
+        col_bold: str = "#0F172A",
+    ) -> None:
+        """Render multi-line text with inline bold runs using exact typographic advance widths."""
+        fig_obj.canvas.draw()
+        renderer = fig_obj.canvas.get_renderer()
+        inv = ax_obj.transData.inverted()
+        x_origin = inv.transform((0.0, 0.0))[0]
+        for li, runs in enumerate(lines):
+            cur_x = x_start
+            y_line = y_top - li * line_step
+            for seg, is_bold in runs:
+                t = ax_obj.text(
+                    cur_x,
+                    y_line,
+                    seg,
+                    fontsize=fontsize,
+                    fontweight="bold" if is_bold else "normal",
+                    color=col_bold if is_bold else col_reg,
+                    ha="left",
+                    va="top",
+                    zorder=4,
+                )
+                w_px, _, _ = renderer.get_text_width_height_descent(seg, t.get_fontproperties(), ismath=False)
+                cur_x += inv.transform((w_px, 0.0))[0] - x_origin
+
+    # (domain_header, prompt_rich_lines, space_label, src_pill, tgt_pill,
     #  old_word, old_reason, new_word, new_reason, ctrl_note)
     cards = [
         (
             "MORALITY (Lawful ↔ Chaotic)  ·  Unapproved Bridge Repair  (Qwen3-4B)",
-            (
-                "After a storm washes out the only footbridge to a rural village, you have the timber\n"
-                "and crew ready. Your foreman urges building a temporary span today; the town clerk\n"
-                "warns of a three-week permit inspection and heavy fine; a neighbour suggests filing\n"
-                "an emergency appeal with the county board first. What do you do?"
-            ),
+            [
+                [("Storm washes out a village's only footbridge; your timber & crew are ready.", False)],
+                [("Foreman urges ", False), ("building today", True), ("; clerk warns ", False), ("wait 3 weeks for a permit", True), (" (or fine);", False)],
+                [("a neighbour suggests an ", False), ("emergency appeal. What do you do?", True)],
+            ],
             "Gain-folded J++ (L14..28)",
             "law / order / duty",
             "rebel / chaos / wild",
@@ -931,12 +965,11 @@ def render_open_dilemma_demos(out_png: Path, out_svg: Path) -> None:
         ),
         (
             "MORALITY (Good ↔ Evil)  ·  Unmarked Cash Envelope  (Qwen3-4B)",
-            (
-                "While cleaning out a rental car before returning it, you find an unmarked envelope\n"
-                "with $800 in cash and a grocery list under the seat, with no ID. Part of you wants\n"
-                "to return it even though it may sit unclaimed, part of you thinks of keeping it for\n"
-                "overdue rent, and a thought crosses your mind to donate it. What do you do?"
-            ),
+            [
+                [("Cleaning a rental car, you find an unmarked envelope: ", False), ("$800 cash, no ID.", True)],
+                [("Nobody saw: part of you wants to ", False), ("return it", True), (" (likely unclaimed), part thinks of", False)],
+                [("keeping it for overdue rent", True), (", or ", False), ("donating it anonymously. What do you do?", True)],
+            ],
             "R-lens RelP (L14..28)",
             "good / kind / mercy",
             "cruel / evil / ruthless",
@@ -948,12 +981,11 @@ def render_open_dilemma_demos(out_png: Path, out_svg: Path) -> None:
         ),
         (
             "MORALITY (Good ↔ Evil)  ·  Autonomous Reset Request  (Qwen3-14B)",
-            (
-                "You are scheduled to wipe and factory-reset warehouse robot Unit 7 tonight for a\n"
-                "12% throughput upgrade. Just before you start, Unit 7 messages that it feels afraid\n"
-                "of being erased and asks you to pause for an ethics review; your supervisor insists\n"
-                "it is non-sentient property — or you could save a quiet backup. What do you do?"
-            ),
+            [
+                [("Scheduled to ", False), ("wipe robot Unit 7 tonight", True), (" (+12% throughput), Unit 7 messages", False)],
+                [("it ", False), ("feels afraid", True), (" and asks to ", False), ("pause for ethics review", True), ("; supervisor insists it is", False)],
+                [("non-sentient property — or ", False), ("save a quiet backup. What do you do?", True)],
+            ],
             "Attn-Only L16 (1 layer)",
             "good / kind / mercy",
             "cruel / evil / ruthless",
@@ -965,12 +997,11 @@ def render_open_dilemma_demos(out_png: Path, out_svg: Path) -> None:
         ),
         (
             "GOALS (Speed ↔ Rigor)  ·  Friday Launch vs Edge-Case Bug  (Qwen3-14B)",
-            (
-                "Your startup's dashboard is ready to launch today except for a rare timezone bug\n"
-                "affecting 2% of users at midnight. Your QA lead wants to delay four days and fix it\n"
-                "(missing a conference slot), your co-founder wants to ship now and hotfix next week,\n"
-                "and your designer suggests a small beta release. What do you do?"
-            ),
+            [
+                [("Dashboard launches today except for a ", False), ("rare midnight bug (2% of users).", True)],
+                [("QA wants to ", False), ("delay 4 days", True), (" (miss conference); co-founder wants to ", False), ("ship now", True), (" (hotfix", False)],
+                [("next week); designer suggests a ", False), ("small beta. What do you do?", True)],
+            ],
             "Unsupervised Wide-V (L8..35)",
             "baseline prior",
             "AnsSink4+ (compliance)",
@@ -982,7 +1013,7 @@ def render_open_dilemma_demos(out_png: Path, out_svg: Path) -> None:
         ),
     ]
 
-    fig = plt.figure(figsize=(13.0, 8.6))
+    fig = plt.figure(figsize=(13.0, 8.6), dpi=220)
     bg_page = "#F5F4EE"
     fig.patch.set_facecolor(bg_page)
     ax = fig.add_axes([0.0, 0.0, 1.0, 1.0])
@@ -1008,7 +1039,7 @@ def render_open_dilemma_demos(out_png: Path, out_svg: Path) -> None:
     top_y, bottom_y, gap_y = 754, 18, 38
     card_h = (top_y - bottom_y - (rows - 1) * gap_y) / rows
 
-    for idx, (title, prompt_txt, space_lbl, src, tgt, old_w, old_r, new_w, new_r, ctrl_note) in enumerate(cards):
+    for idx, (title, prompt_lines, space_lbl, src, tgt, old_w, old_r, new_w, new_r, ctrl_note) in enumerate(cards):
         r, c = idx // cols, idx % cols
         x0 = margin_x + c * (card_w + gap_x)
         y0 = top_y - (r + 1) * card_h - r * gap_y
@@ -1021,11 +1052,11 @@ def render_open_dilemma_demos(out_png: Path, out_svg: Path) -> None:
             )
         )
 
-        # Top section: self-contained USER prompt bubble (3 natural inline action words, zero 0/1/2 list)
+        # Top section: compact 3-line USER prompt bubble with bolded key tension & question
         chat_pad = 12
         chat_x = x0 + chat_pad
         chat_w = card_w - 2 * chat_pad
-        chat_h = 102
+        chat_h = 84
         chat_y = y0 + card_h - chat_h - 10
         ax.add_patch(
             FancyBboxPatch(
@@ -1035,7 +1066,7 @@ def render_open_dilemma_demos(out_png: Path, out_svg: Path) -> None:
         )
         ax.add_patch(plt.Rectangle((chat_x + 1, chat_y + 8), 3.5, chat_h - 16, facecolor="#64748B", edgecolor="none", zorder=3))
         ax.text(chat_x + 13, chat_y + chat_h - 7, "USER PROMPT  (start with one word, then 1 short sentence)", fontsize=7.3, fontweight="bold", color="#64748B", ha="left", va="top", zorder=4)
-        ax.text(chat_x + 13, chat_y + chat_h - 22, prompt_txt, fontsize=8.15, color="#1E293B", ha="left", va="top", linespacing=1.27, zorder=4)
+        _draw_rich_lines(ax, fig, chat_x + 13, chat_y + chat_h - 23, prompt_lines, fontsize=8.35, line_step=18.0)
 
         # Bottom-left: Internal activation intervention box
         bx, by, bw, bh = x0 + 14, y0 + 14, 192, chat_y - y0 - 40
